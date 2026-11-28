@@ -15,14 +15,14 @@ def home_screen():
     with col1:
         st.header("I'm Student")
         st.image("https://i.ibb.co/844D9Lrt/mascot-student.png", width=145)
-        if st.button("Go to Student's Portal", type='secondary', width='stretch', icon=":material/arrow_outward:", icon_position="right"):
+        if st.button("Student Portal  →", type='secondary', use_container_width=True):
             st.session_state['login_type']='student'
             st.rerun()
 
     with col2:
         st.header("I'm Teacher")
         st.image("https://i.ibb.co/CsmQQV6X/mascot-prof.png", width=145)
-        if st.button("Go to Teacher's Portal", type='primary', width='stretch', icon=":material/arrow_outward:", icon_position="right"):
+        if st.button("Teacher Portal  →", type='primary', use_container_width=True):
             st.session_state['login_type']='teacher'
             st.rerun()
     

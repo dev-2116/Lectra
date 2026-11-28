@@ -38,7 +38,7 @@ def student_dashboard():
     with c1:
         st.subheader('Your enrnrolled subjects')
     with c2:
-        if st.button('Enroll in Subject',type='primary',width='stretch'):
+        if st.button('Enroll in Subject',type='primary',use_container_width=True):
             enroll_dialog()
 
     st.divider()                 

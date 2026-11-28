@@ -75,7 +75,7 @@ def style_base_layout():
             padding-top: 2rem !important;
         }
 
-        /* Title styling */
+        /* Typography */
         h1 {
             font-family: 'Outfit', sans-serif !important;
             font-size: 2.5rem !important;
@@ -101,7 +101,7 @@ def style_base_layout():
             font-weight: 600 !important;
         }
 
-        p, label, span {
+        p, label {
             font-family: 'Outfit', sans-serif !important;
             color: #334155;
         }
@@ -132,46 +132,112 @@ def style_base_layout():
             margin-bottom: 0.8rem;
         }
 
-        /* Primary and secondary button styling matching Lectra logo */
-        button, button[data-testid="baseButton-primary"] {
-            border-radius: 1.25rem !important;
-            background: linear-gradient(135deg, #0080FF 0%, #7C3AED 100%) !important;
-            color: #FFFFFF !important;
-            padding: 10px 22px !important;
-            border: none !important;
-            transition: all 0.25s ease-in-out !important;
-            font-weight: 600 !important;
+        /* ================= HIGH-QUALITY BUTTON STYLING ================= */
+
+        /* Base button container */
+        button, 
+        button[data-testid="baseButton-primary"], 
+        button[data-testid="baseButton-secondary"], 
+        button[data-testid="baseButton-tertiary"] {
+            border-radius: 14px !important;
+            min-height: 48px !important;
+            padding: 0.65rem 1.6rem !important;
             font-family: 'Outfit', sans-serif !important;
-            box-shadow: 0 4px 14px rgba(0, 128, 255, 0.3) !important;
+            font-weight: 600 !important;
+            font-size: 0.95rem !important;
+            letter-spacing: 0.3px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 8px !important;
+            cursor: pointer !important;
+            border: none !important;
+            outline: none !important;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
         }
 
-        button:hover, button[data-testid="baseButton-primary"]:hover {
-            transform: translateY(-2px) scale(1.02) !important;
-            box-shadow: 0 6px 20px rgba(124, 58, 237, 0.42) !important;
-        }
-
-        button[kind="secondary"], button[data-testid="baseButton-secondary"] {
-            background: linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%) !important;
+        /* Ensure button text renders crisp white for primary & secondary */
+        button p, 
+        button[data-testid="baseButton-primary"] p, 
+        button[data-testid="baseButton-secondary"] p,
+        button div[data-testid="stMarkdownContainer"] p,
+        button span:not([data-testid="stIconMaterial"]) {
             color: #FFFFFF !important;
-            box-shadow: 0 4px 14px rgba(124, 58, 237, 0.28) !important;
+            font-family: 'Outfit', sans-serif !important;
+            font-weight: 600 !important;
+            font-size: 0.95rem !important;
+            margin: 0 !important;
         }
 
-        button[kind="secondary"]:hover, button[data-testid="baseButton-secondary"]:hover {
-            transform: translateY(-2px) scale(1.02) !important;
-            box-shadow: 0 6px 20px rgba(79, 70, 229, 0.4) !important;
+        /* Primary Button (Electric Blue to Purple gradient) */
+        button, 
+        button[kind="primary"], 
+        button[data-testid="baseButton-primary"] {
+            background: linear-gradient(135deg, #0284C7 0%, #2563EB 40%, #7C3AED 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
+            box-shadow: 0 4px 14px -2px rgba(37, 99, 235, 0.4), 0 2px 6px -1px rgba(124, 58, 237, 0.25) !important;
         }
 
-        button[kind="tertiary"], button[data-testid="baseButton-tertiary"] {
-            background: #F1F5F9 !important;
+        button:hover, 
+        button[kind="primary"]:hover, 
+        button[data-testid="baseButton-primary"]:hover {
+            background: linear-gradient(135deg, #0369A1 0%, #1D4ED8 40%, #6D28D9 100%) !important;
+            transform: translateY(-2px) !important;
+            box-shadow: 0 8px 22px -2px rgba(37, 99, 235, 0.5), 0 4px 12px -2px rgba(124, 58, 237, 0.35) !important;
+        }
+
+        button:active, 
+        button[kind="primary"]:active, 
+        button[data-testid="baseButton-primary"]:active {
+            transform: translateY(0) scale(0.99) !important;
+        }
+
+        /* Secondary Button (Indigo to Violet gradient) */
+        button[kind="secondary"], 
+        button[data-testid="baseButton-secondary"] {
+            background: linear-gradient(135deg, #6366F1 0%, #7C3AED 100%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
+            box-shadow: 0 4px 14px -2px rgba(99, 102, 241, 0.35), 0 2px 6px -1px rgba(124, 58, 237, 0.25) !important;
+        }
+
+        button[kind="secondary"]:hover, 
+        button[data-testid="baseButton-secondary"]:hover {
+            background: linear-gradient(135deg, #4F46E5 0%, #6D28D9 100%) !important;
+            transform: translateY(-2px) !important;
+            box-shadow: 0 8px 22px -2px rgba(99, 102, 241, 0.45), 0 4px 12px -2px rgba(124, 58, 237, 0.35) !important;
+        }
+
+        button[kind="secondary"]:active, 
+        button[data-testid="baseButton-secondary"]:active {
+            transform: translateY(0) scale(0.99) !important;
+        }
+
+        /* Tertiary Button (Clean elevated neutral) */
+        button[kind="tertiary"], 
+        button[data-testid="baseButton-tertiary"] {
+            background: #FFFFFF !important;
+            border: 1.5px solid #E2E8F0 !important;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+        }
+
+        button[kind="tertiary"] p,
+        button[data-testid="baseButton-tertiary"] p,
+        button[kind="tertiary"] div[data-testid="stMarkdownContainer"] p {
             color: #475569 !important;
-            border: 1px solid #CBD5E1 !important;
-            box-shadow: none !important;
+            font-weight: 600 !important;
         }
 
-        button[kind="tertiary"]:hover, button[data-testid="baseButton-tertiary"]:hover {
-            background: #E2E8F0 !important;
-            color: #0F172A !important;
+        button[kind="tertiary"]:hover, 
+        button[data-testid="baseButton-tertiary"]:hover {
+            background: #F8FAFC !important;
+            border-color: #CBD5E1 !important;
             transform: translateY(-1px) !important;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06) !important;
+        }
+
+        button[kind="tertiary"]:hover p,
+        button[data-testid="baseButton-tertiary"]:hover p {
+            color: #0F172A !important;
         }
 
         /* Better divider spacing */
