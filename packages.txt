@@ -1,0 +1,5 @@
+build-essential
+cmake
+libopenblas-dev
+libsndfile1
+ffmpeg
