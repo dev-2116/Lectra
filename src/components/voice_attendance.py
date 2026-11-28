@@ -12,7 +12,7 @@ def voice_attendance_dialog(selected_subject_id):
     audio_data=None
     audio_data=st.audio_input("Record classroom audio")
 
-    if st.button('Analyze Audio',type='primary',use_container_width=True):
+    if st.button('Analyze Audio',type='primary',width='stretch'):
         with st.spinner('Analyzing audio...'):
           enrolled_res=supabase.table('subject_students').select("*,students(*)").eq('subject_id',selected_subject_id).execute()
           enrolled_students=enrolled_res.data

@@ -8,7 +8,7 @@ def enroll_dialog():
     st.write("Enroll the Subject code provided by your teacher to enroll")
     join_code = st.text_input(' subject code', placeholder='eg.CS101')
 
-    if st.button("Enroll now",type='primary',use_container_width=True):
+    if st.button("Enroll now",type='primary',width='stretch'):
          if join_code:
               res=supabase.table('subjects').select('subject_id,name,subject_code').eq('subject_code',join_code).execute()
               if res.data:

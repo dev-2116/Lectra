@@ -50,7 +50,7 @@ def teacher_dashboard():
             'Go back',
             type='secondary',
             key='loginbackbtn',
-            use_container_width=True
+            width='stretch'
         ):
             st.session_state['is_logged_in'] = False
             st.session_state.pop('teacher_data', None)
@@ -69,7 +69,7 @@ def teacher_dashboard():
             'Take Attendance',
             type=t1,
             icon='🧑‍🏫',
-            use_container_width=True
+            width='stretch'
         ):
             st.session_state.current_teacher_tab = 'take_attendance'
             st.rerun()
@@ -80,7 +80,7 @@ def teacher_dashboard():
             'Manage Subjects',
             type=t2,
             icon='📚',
-            use_container_width=True
+            width='stretch'
         ):
             st.session_state.current_teacher_tab = 'manage_subjects'
             st.rerun()
@@ -91,7 +91,7 @@ def teacher_dashboard():
             'Attendance Records',
             type=t3,
             icon='📋',
-            use_container_width=True
+            width='stretch'
         ):
             st.session_state.current_teacher_tab = 'attendance_records'
             st.rerun()
@@ -134,7 +134,7 @@ def teacher_take_attendance():
             'Add Photos',
             icon='📸',
             type='primary',
-            use_container_width=True
+            width='stretch'
         ):
 
             add_phhotos_dialog()
@@ -149,7 +149,7 @@ def teacher_take_attendance():
             st.image(
                 img,
                 caption=f'Photo {idx+1}',
-                use_container_width=True
+                width='stretch'
             )
         has_photos = bool(st.session_state.attendance_images)
         c1, c2, c3 = st.columns(3)
@@ -163,7 +163,7 @@ def teacher_take_attendance():
                 icon='🗑️',
                 type='tertiary',
                 disabled=not has_photos,
-                use_container_width=True
+                width='stretch'
             ):
 
                 st.session_state.attendance_images = []
@@ -181,7 +181,7 @@ def teacher_take_attendance():
                 icon='🤖',
                 type='secondary',
                 disabled=not has_photos,
-                use_container_width=True
+                width='stretch'
             ):
 
                 with st.spinner('Analyzing faces...'):
@@ -266,7 +266,7 @@ def teacher_take_attendance():
                 'Use Voice Attendance',
                 icon='🎤',
                 type='primary',
-                use_container_width=True
+                width='stretch'
             ):
 
                 voice_attendance_dialog(selected_subject_id)
@@ -295,7 +295,7 @@ def teacher_manage_subjects():
             'Create New Subject',
             icon='➕',
             type='primary',
-            use_container_width=True
+            width='stretch'
         ):
 
             create_subject_dialogue(teacher_id)
@@ -402,7 +402,7 @@ def teacher_attendance_records():
     st.dataframe(
         display_df,
         hide_index=True,
-        use_container_width=True
+        width='stretch'
     )
 
     st.divider()
@@ -443,7 +443,7 @@ def teacher_attendance_records():
         st.dataframe(
             formatted_session_df[['Roll No', 'Student Name', 'Mark', 'Status']],
             hide_index=True,
-            use_container_width=True
+            width='stretch'
         )
 
         excel_bytes = generate_excel_bytes(formatted_session_df, sheet_name="Session_Attendance")
@@ -457,7 +457,7 @@ def teacher_attendance_records():
                 file_name=f"Attendance_{clean_time_str}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 type="primary",
-                use_container_width=True
+                width='stretch'
             )
 
         with c_exp2:
@@ -480,7 +480,7 @@ def teacher_attendance_records():
                 file_name=f"Master_Attendance_{datetime.now().strftime('%Y%m%d')}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 type="secondary",
-                use_container_width=True
+                width='stretch'
             )
 
 
@@ -517,7 +517,7 @@ def teacher_screen_login():
         if st.button(
             'Go back',
             type='secondary',
-            use_container_width=True
+            width='stretch'
         ):
 
             st.session_state['login_type'] = None
@@ -545,7 +545,7 @@ def teacher_screen_login():
         if st.button(
             'Login',
             icon='🔑',
-            use_container_width=True
+            width='stretch'
         ):
 
             if not teacher_username or not teacher_pass:
@@ -572,7 +572,7 @@ def teacher_screen_login():
             'Register Instead',
             icon='📝',
             type='primary',
-            use_container_width=True
+            width='stretch'
         ):
 
             st.session_state.teacher_login_type = "register"
@@ -615,7 +615,7 @@ def teacher_screen_register():
         if st.button(
             'Go back',
             type='secondary',
-            use_container_width=True
+            width='stretch'
         ):
 
             st.session_state['login_type'] = None
@@ -654,7 +654,7 @@ def teacher_screen_register():
         if st.button(
             'Register Now',
             icon='📝',
-            use_container_width=True
+            width='stretch'
         ):
 
             success, message = register_teacher(
@@ -684,7 +684,7 @@ def teacher_screen_register():
             'Login Instead',
             icon='🔑',
             type='primary',
-            use_container_width=True
+            width='stretch'
         ):
 
             st.session_state.teacher_login_type = 'login'

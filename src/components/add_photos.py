@@ -12,12 +12,12 @@ def add_phhotos_dialog():
 
     with tab1:
         type_camera= 'primary' if st.session_state.photo_tab == 'camera' else 'tertiary'
-        if st.button('Use Camera',icon='📷',type=type_camera,use_container_width=True):
+        if st.button('Use Camera',icon='📷',type=type_camera,width='stretch'):
             st.session_state.photo_tab='camera'
             st.rerun()
     with tab2:
         type_upload= 'primary' if st.session_state.photo_tab == 'upload' else 'tertiary'
-        if st.button('Upload Photo',icon='📁',type=type_upload,use_container_width=True):
+        if st.button('Upload Photo',icon='📁',type=type_upload,width='stretch'):
             st.session_state.photo_tab='Upload'
             st.rerun()
 

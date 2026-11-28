@@ -32,7 +32,7 @@ def auto_enroll_dialog(subject_code):
               st.rerun()
         #  return
     with col2:
-        if st.button('Yes enroll now',type='primary',use_container_width=True):
+        if st.button('Yes enroll now',type='primary',width='stretch'):
               enroll_student_to_subject(student_id,subject['subject_id'])
               st.success(f"Enrolled in {subject['name']} successfully!")
               time.sleep(1)

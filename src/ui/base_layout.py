@@ -134,6 +134,12 @@ def style_base_layout():
 
         /* ================= HIGH-QUALITY BUTTON STYLING ================= */
 
+        /* Allow button wrapper to stretch */
+        div[data-testid="stButton"],
+        div[data-testid="stDownloadButton"] {
+            width: 100%;
+        }
+
         /* Base button container */
         button, 
         button[data-testid="baseButton-primary"], 

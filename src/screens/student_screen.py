@@ -29,7 +29,7 @@ def student_dashboard():
         st.header(f"Welcome back {student_data['name']}! ")
 
         if st.button('Go back',type='secondary',
-    key='loginbackbtn',use_container_width=True):
+    key='loginbackbtn',width='stretch'):
             st.session_state['is_logged_in'] =False
             del st.session_state.student_data
             st.rerun() 
@@ -38,7 +38,7 @@ def student_dashboard():
     with c1:
         st.subheader('Your enrnrolled subjects')
     with c2:
-        if st.button('Enroll in Subject',type='primary',use_container_width=True):
+        if st.button('Enroll in Subject',type='primary',width='stretch'):
             enroll_dialog()
 
     st.divider()                 
@@ -60,7 +60,7 @@ def student_dashboard():
     def get_unenroll_callback(current_sid):
         def draw_button():
             # Add a unique key based on the subject ID!
-            if st.button("Unenroll from this course", key=f"unenroll_{current_sid}", type='tertiary', use_container_width=True):
+            if st.button("Unenroll from this course", key=f"unenroll_{current_sid}", type='tertiary', width='stretch'):
                 unenroll_student_from_subject(student_id, current_sid)
                 st.toast("Unenrolled successfully!")
                 time.sleep(1)
