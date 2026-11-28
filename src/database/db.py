@@ -314,14 +314,14 @@ def get_student_attendance(student_id):
         return []
 
 def create_attendance(logs):
-    """Inserts attendance logs, ensuring compatibility with both class_id and subject_id."""
+    """Inserts attendance logs, ensuring compatibility with both class_id/subject_id and meal columns."""
     if not supabase or not logs:
         return []
     try:
         response = supabase.table('attendance_logs').insert(logs).execute()
         return response.data
     except Exception as e:
-        # If class_id fails, try mapping class_id -> subject_id or vice versa
+        # First fallback: If class_id / subject_id is mismatched
         fallback_logs = []
         for l in logs:
             fl = dict(l)
@@ -334,7 +334,13 @@ def create_attendance(logs):
             response = supabase.table('attendance_logs').insert(fallback_logs).execute()
             return response.data
         except Exception:
-            raise e
+            # Second fallback: If 'meal' column is not yet added in remote Supabase table schema
+            try:
+                clean_logs = [{k: v for k, v in l.items() if k != 'meal'} for l in fallback_logs]
+                response = supabase.table('attendance_logs').insert(clean_logs).execute()
+                return response.data
+            except Exception:
+                raise e
 
 def get_attendance_for_teacher(teacher_id):
     """Fetches attendance logs for all classes belonging to a teacher."""

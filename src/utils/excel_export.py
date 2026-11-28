@@ -30,10 +30,16 @@ def format_attendance_for_export(records):
         mark = 'P' if is_present else 'A'
         status_text = 'Present' if is_present else 'Absent'
         
+        # Meal choice: 🖐🏻 (Lunch), ✊🏻 (Snacks), 🖐🏻✊🏻 (Both), or '-' (None / Absent)
+        meal = r.get('Meal') or r.get('meal') or '-'
+        if not is_present:
+            meal = '-'
+
         row = {
             'Roll No': roll_no,
             'Student Name': name,
             'Mark': mark,
+            'Meal': meal,
             'Status': status_text,
         }
         

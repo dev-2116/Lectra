@@ -55,6 +55,7 @@ def voice_attendance_dialog(selected_class_id):
                 results.append({
                     'Name': student.get('name', 'Unknown'),
                     'ID': stu_id,
+                    'Meal': '-',
                     'Source': f"{scores:.2f}" if is_present else '-',
                     'Status': 'Present ✅' if is_present else 'Absent ❌'
                 })
@@ -63,7 +64,8 @@ def voice_attendance_dialog(selected_class_id):
                     'class_id': selected_class_id,
                     'subject_id': selected_class_id, 
                     'timestamp': current_timestamp,
-                    'is_present': bool(is_present)
+                    'is_present': bool(is_present),
+                    'meal': '-'
                 })
 
             st.session_state.voice_attendance_results = (pd.DataFrame(results), attendance_to_log)

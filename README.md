@@ -42,6 +42,7 @@ Lectra (**Lecture + Technology**) is an **AI-powered attendance management syste
 | Feature | Description |
 |---------|-------------|
 | **Face-Based Attendance** | Upload or capture class photos — AI identifies enrolled students using face recognition |
+| **Hand Gesture Meal Detection** | Detects student raised hand gestures for school meal tracking (🖐🏻 Lunch, ✊🏻 Snacks, 🖐🏻✊🏻 Both) |
 | **Voice-Based Attendance** | Record classroom audio — AI identifies students by their voice signatures |
 | **Class Management** | Create classes with unique class codes, track enrolled students and session counts |
 | **QR Code Sharing** | Generate QR codes & shareable links for students to join classes instantly |
@@ -163,10 +164,12 @@ CREATE TABLE attendance_logs (
   student_id BIGINT REFERENCES students(student_id),
   class_id BIGINT REFERENCES classes(class_id),
   timestamp TIMESTAMPTZ,
-  is_present BOOLEAN DEFAULT FALSE
+  is_present BOOLEAN DEFAULT FALSE,
+  meal TEXT DEFAULT '-'
 );
 
--- 🔄 Optional Migration (if upgrading an existing database from subjects):
+-- 🔄 Optional Migration (if upgrading an existing database):
+-- ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS meal TEXT DEFAULT '-';
 -- ALTER TABLE subjects RENAME TO classes;
 -- ALTER TABLE classes RENAME COLUMN subject_id TO class_id;
 -- ALTER TABLE classes RENAME COLUMN subject_code TO class_code;
@@ -223,6 +226,19 @@ The app will open at `http://localhost:8501` 🎉
 ```
 Upload Photo → Detect Faces (dlib) → Extract 128D Embeddings
     → SVM Classifier → Match with enrolled students → Mark attendance
+```
+
+### Hand Gesture Meal Recognition Flow
+```
+Detect Raised Hands (MediaPipe Gesture Recognizer)
+    → Classify Hand State: Open Palm (🖐🏻) or Closed Fist (✊🏻)
+    → Map Hand to Nearest Student Face
+    → Determine Meal:
+        • 1 Hand Open (Left or Right)               → 🖐🏻 (Lunch)
+        • 1 Hand Closed (Left or Right)             → ✊🏻 (Snacks)
+        • Both Hands Raised (One Open + One Closed) → 🖐🏻✊🏻 (Both Lunch & Snacks)
+        • No Hand Raised / Absent                   → - (None)
+    → Record in attendance log & export to Excel
 ```
 
 ### Voice Recognition Flow

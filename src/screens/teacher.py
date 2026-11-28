@@ -17,7 +17,7 @@ from src.components.add_photos import add_phhotos_dialog
 from src.components.attendance_result import show_attendance_results
 from src.components.voice_attendance import voice_attendance_dialog
 
-from src.pipelines.face_pipeline import predict_attendance
+from src.pipelines.face_pipeline import predict_attendance, predict_attendance_and_meals
 from src.utils.excel_export import format_attendance_for_export, generate_excel_bytes
 
 from src.database.config import supabase
@@ -185,15 +185,16 @@ def teacher_take_attendance():
                 width='stretch'
             ):
 
-                with st.spinner('Analyzing faces...'):
+                with st.spinner('Analyzing faces and hand gestures...'):
 
                     all_detected_ids = {}
+                    all_detected_meals = {}
 
                     for idx, img in enumerate(st.session_state.attendance_images):
 
                         image_np = np.array(img.convert('RGB'))
 
-                        detected, _, _ = predict_attendance(image_np)
+                        detected, student_meals, _ = predict_attendance_and_meals(image_np)
 
                         if detected:
 
@@ -205,6 +206,18 @@ def teacher_take_attendance():
                                     student_id,
                                     []
                                 ).append(f'Photo {idx+1}')
+
+                        if student_meals:
+                            for sid, meal_val in student_meals.items():
+                                student_id = int(sid)
+                                if student_id not in all_detected_meals or all_detected_meals[student_id] in ('-', None):
+                                    all_detected_meals[student_id] = meal_val
+                                else:
+                                    curr = all_detected_meals[student_id]
+                                    if ('🖐🏻' in curr and '✊🏻' in meal_val) or ('✊🏻' in curr and '🖐🏻' in meal_val):
+                                        all_detected_meals[student_id] = '🖐🏻✊🏻'
+                                    elif meal_val != '-':
+                                        all_detected_meals[student_id] = meal_val
 
                     enrolled_res = None
                     try:
@@ -248,10 +261,14 @@ def teacher_take_attendance():
                             )
 
                             is_present = len(sources) > 0
+                            meal_choice = all_detected_meals.get(stu_id, '-') if is_present else '-'
+                            if not meal_choice:
+                                meal_choice = '-'
 
                             results.append({
                                 'Name': student.get('name', 'Unknown'),
                                 'ID': stu_id,
+                                'Meal': meal_choice,
                                 'Source': ", ".join(sources) if is_present else '-',
                                 'Status': 'Present ✅' if is_present else 'Absent ❌'
                             })
@@ -261,7 +278,8 @@ def teacher_take_attendance():
                                 'class_id': selected_class_id,
                                 'subject_id': selected_class_id,
                                 'timestamp': current_timestamp,
-                                'is_present': is_present
+                                'is_present': is_present,
+                                'meal': meal_choice
                             })
 
                         st.session_state.face_attendance_results = (
@@ -383,6 +401,8 @@ def teacher_attendance_records():
         class_name = class_info.get('name', 'N/A')
         class_code = class_info.get('class_code') or class_info.get('subject_code', 'N/A')
 
+        meal_val = r.get('meal') or r.get('Meal') or '-'
+
         data.append({
             'ts_group': str(ts).split(".")[0] if ts else None,
             'Time': formatted_time,
@@ -390,6 +410,7 @@ def teacher_attendance_records():
             'Class Code': class_code,
             'student_id': student_id,
             'student_name': student_name,
+            'Meal': meal_val,
             'is_present': bool(r.get('is_present', False))
         })
 
@@ -450,6 +471,7 @@ def teacher_attendance_records():
                 'ID': s_row['student_id'],
                 'Name': s_row['student_name'],
                 'is_present': s_row['is_present'],
+                'Meal': s_row.get('Meal', '-'),
                 'Class': s_row['Class'],
                 'timestamp': s_row['Time']
             })
@@ -458,8 +480,9 @@ def teacher_attendance_records():
 
         # Show detailed table preview
         st.write(f"**Preview for {selected_session_label}:**")
+        preview_cols = ['Roll No', 'Student Name', 'Mark', 'Meal', 'Status'] if 'Meal' in formatted_session_df.columns else ['Roll No', 'Student Name', 'Mark', 'Status']
         st.dataframe(
-            formatted_session_df[['Roll No', 'Student Name', 'Mark', 'Status']],
+            formatted_session_df[preview_cols],
             hide_index=True,
             width='stretch'
         )
@@ -486,6 +509,7 @@ def teacher_attendance_records():
                     'ID': m_row['student_id'],
                     'Name': m_row['student_name'],
                     'is_present': m_row['is_present'],
+                    'Meal': m_row.get('Meal', '-'),
                     'Class': f"{m_row['Class']} ({m_row['Class Code']})",
                     'timestamp': m_row['Time']
                 })
