@@ -1,4 +1,5 @@
 from src.database.db import (
+    get_teacher_classes,
     get_teacher_subjects,
     check_teacher_exists,
     teacher_login,
@@ -9,9 +10,9 @@ from src.database.db import (
 import streamlit as st
 from src.ui.base_layout import *
 from src.components.header import header_dash
-from src.components.dialogue_create_subject import create_subject_dialogue
-from src.components.subject_card import subject_card
-from src.components.dialogue_share_subject import share_subject_dialogue
+from src.components.dialogue_create_class import create_class_dialogue
+from src.components.class_card import class_card
+from src.components.dialogue_share_class import share_class_dialogue
 from src.components.add_photos import add_phhotos_dialog
 from src.components.attendance_result import show_attendance_results
 from src.components.voice_attendance import voice_attendance_dialog
@@ -75,14 +76,14 @@ def teacher_dashboard():
             st.rerun()
 
     with tab2:
-        t2 = 'primary' if st.session_state.current_teacher_tab == 'manage_subjects' else 'tertiary'
+        t2 = 'primary' if st.session_state.current_teacher_tab == 'manage_classes' else 'tertiary'
         if st.button(
-            'Manage Subjects',
+            'Manage Classes',
             type=t2,
-            icon='📚',
+            icon='🏫',
             width='stretch'
         ):
-            st.session_state.current_teacher_tab = 'manage_subjects'
+            st.session_state.current_teacher_tab = 'manage_classes'
             st.rerun()
 
     with tab3:
@@ -99,8 +100,8 @@ def teacher_dashboard():
 
     if st.session_state.current_teacher_tab == 'take_attendance':
         teacher_take_attendance()
-    elif st.session_state.current_teacher_tab == 'manage_subjects':
-        teacher_manage_subjects()
+    elif st.session_state.current_teacher_tab == 'manage_classes':
+        teacher_manage_classes()
     else:
         teacher_attendance_records()
 
@@ -112,20 +113,20 @@ def teacher_take_attendance():
     st.header('Take AI Attendance')
     if 'attendance_images' not in st.session_state:
         st.session_state.attendance_images = []
-    subjects = get_teacher_subjects(teacher_id)
+    classes = get_teacher_classes(teacher_id)
 
-    if not subjects:
-        st.warning('No subjects found. Create one first.')
+    if not classes:
+        st.warning('No classes found. Create a class first in the Manage Classes tab.')
         return
-    subject_options = {
-        f"{s['name']} - {s['subject_code']}": s['subject_id']
-        for s in subjects}
+    class_options = {
+        f"{c['name']} ({c['class_code']})": c['class_id']
+        for c in classes}
     col1, col2 = st.columns([3, 1], vertical_alignment='bottom')
     with col1:
 
-        selected_subject_label = st.selectbox(
-            'Select Subject',
-            options=list(subject_options.keys())
+        selected_class_label = st.selectbox(
+            'Select Class',
+            options=list(class_options.keys())
         )
 
     with col2:
@@ -139,7 +140,7 @@ def teacher_take_attendance():
 
             add_phhotos_dialog()
 
-    selected_subject_id = subject_options[selected_subject_label]
+    selected_class_id = class_options[selected_class_label]
 
     st.divider()
 
@@ -205,18 +206,27 @@ def teacher_take_attendance():
                                     []
                                 ).append(f'Photo {idx+1}')
 
-                    enrolled_res = (
-                        supabase.table('subject_students')
-                        .select("*,students(*)")
-                        .eq('subject_id', selected_subject_id)
-                        .execute()
-                    )
+                    enrolled_res = None
+                    try:
+                        enrolled_res = (
+                            supabase.table('class_students')
+                            .select("*,students(*)")
+                            .eq('class_id', selected_class_id)
+                            .execute()
+                        )
+                    except Exception:
+                        enrolled_res = (
+                            supabase.table('subject_students')
+                            .select("*,students(*)")
+                            .eq('subject_id', selected_class_id)
+                            .execute()
+                        )
 
-                    enrolled_students = enrolled_res.data
+                    enrolled_students = (enrolled_res.data or []) if enrolled_res else []
 
                     if not enrolled_students:
 
-                        st.warning('No students enrolled')
+                        st.warning('No students are enrolled in this class yet.')
 
                     else:
 
@@ -229,25 +239,27 @@ def teacher_take_attendance():
 
                         for node in enrolled_students:
 
-                            student = node['students']
+                            student = node.get('students') or {}
+                            stu_id = int(student.get('student_id', 0))
 
                             sources = all_detected_ids.get(
-                                int(student['student_id']),
+                                stu_id,
                                 []
                             )
 
                             is_present = len(sources) > 0
 
                             results.append({
-                                'Name': student['name'],
-                                'ID': student['student_id'],
+                                'Name': student.get('name', 'Unknown'),
+                                'ID': stu_id,
                                 'Source': ", ".join(sources) if is_present else '-',
                                 'Status': 'Present ✅' if is_present else 'Absent ❌'
                             })
 
                             attendance_to_log.append({
-                                'student_id': student['student_id'],
-                                'subject_id': selected_subject_id,
+                                'student_id': stu_id,
+                                'class_id': selected_class_id,
+                                'subject_id': selected_class_id,
                                 'timestamp': current_timestamp,
                                 'is_present': is_present
                             })
@@ -269,7 +281,7 @@ def teacher_take_attendance():
                 width='stretch'
             ):
 
-                voice_attendance_dialog(selected_subject_id)
+                voice_attendance_dialog(selected_class_id)
 
     # ===== SHOW FACE ATTENDANCE RESULTS (persisted in session_state) =====
     if st.session_state.get('face_attendance_results'):
@@ -278,62 +290,64 @@ def teacher_take_attendance():
         show_attendance_results(df_results, logs)
 
 
-# ================= MANAGE SUBJECTS =================
+# ================= MANAGE CLASSES =================
 
-def teacher_manage_subjects():
+def teacher_manage_classes():
 
     teacher_id = st.session_state.teacher_data['teacher_id']
 
     c1, c2 = st.columns(2)
 
     with c1:
-        st.header('Manage Subjects')
+        st.header('Manage Classes')
 
     with c2:
 
         if st.button(
-            'Create New Subject',
+            'Create New Class',
             icon='➕',
             type='primary',
             width='stretch'
         ):
 
-            create_subject_dialogue(teacher_id)
+            create_class_dialogue(teacher_id)
 
-    subjects = get_teacher_subjects(teacher_id)
+    classes = get_teacher_classes(teacher_id)
 
-    if not subjects:
+    if not classes:
 
-        st.info('No subjects found')
+        st.info('No classes found. Click **"Create New Class"** above to set up your first class!')
         return
 
-    for subject in subjects:
+    for c in classes:
 
         stats = [
-            ("🫂", 'Students', subject['total_students']),
-            ("📅", 'Classes', subject['total_classes']),
+            ("🫂", 'Students', c['total_students']),
+            ("📅", 'Sessions', c['total_classes']),
         ]
 
-        def share_btn(subject=subject):
+        def share_btn(c=c):
 
             if st.button(
-                f"Share Code: {subject['subject_code']}",
-                key=f"share_{subject['subject_code']}",
+                f"Share Code: {c['class_code']}",
+                key=f"share_{c['class_code']}",
                 icon='🔗'
             ):
 
-                share_subject_dialogue(
-                    subject['name'],
-                    subject['subject_code']
+                share_class_dialogue(
+                    c['name'],
+                    c['class_code']
                 )
 
-        subject_card(
-            name=subject['name'],
-            code=subject['subject_code'],
-            section=subject['section'],
+        class_card(
+            name=c['name'],
+            code=c['class_code'],
             stats=stats,
             footer_callback=share_btn
         )
+
+# Legacy alias
+teacher_manage_subjects = teacher_manage_classes
 
 
 # ================= RECORDS =================
@@ -365,11 +379,15 @@ def teacher_attendance_records():
         student_id = student_info.get('student_id') or r.get('student_id')
         student_name = student_info.get('name') or f"Student #{student_id}"
 
+        class_info = r.get('classes') or r.get('subjects') or {}
+        class_name = class_info.get('name', 'N/A')
+        class_code = class_info.get('class_code') or class_info.get('subject_code', 'N/A')
+
         data.append({
             'ts_group': str(ts).split(".")[0] if ts else None,
             'Time': formatted_time,
-            'Subject': r.get('subjects', {}).get('name', 'N/A'),
-            'Subject Code': r.get('subjects', {}).get('subject_code', 'N/A'),
+            'Class': class_name,
+            'Class Code': class_code,
             'student_id': student_id,
             'student_name': student_name,
             'is_present': bool(r.get('is_present', False))
@@ -378,7 +396,7 @@ def teacher_attendance_records():
     df = pd.DataFrame(data)
 
     summary = (
-        df.groupby(['ts_group', 'Time', 'Subject', 'Subject Code'])
+        df.groupby(['ts_group', 'Time', 'Class', 'Class Code'])
         .agg(
             Present_Count=('is_present', 'sum'),
             Total_Count=('is_present', 'count')
@@ -396,7 +414,7 @@ def teacher_attendance_records():
     display_df = summary.sort_values(
         by='ts_group',
         ascending=False
-    )[['Time', 'Subject', 'Subject Code', 'Attendance Stats']]
+    )[['Time', 'Class', 'Class Code', 'Attendance Stats']]
 
     st.subheader('All Attendance Sessions')
     st.dataframe(
@@ -412,7 +430,7 @@ def teacher_attendance_records():
 
     session_options = {}
     for _, row in summary.sort_values(by='ts_group', ascending=False).iterrows():
-        label = f"{row['Time']} — {row['Subject']} ({row['Subject Code']})"
+        label = f"{row['Time']} — {row['Class']} ({row['Class Code']})"
         session_options[label] = row['ts_group']
 
     if session_options:
@@ -432,7 +450,7 @@ def teacher_attendance_records():
                 'ID': s_row['student_id'],
                 'Name': s_row['student_name'],
                 'is_present': s_row['is_present'],
-                'Subject': s_row['Subject'],
+                'Class': s_row['Class'],
                 'timestamp': s_row['Time']
             })
 
@@ -468,7 +486,7 @@ def teacher_attendance_records():
                     'ID': m_row['student_id'],
                     'Name': m_row['student_name'],
                     'is_present': m_row['is_present'],
-                    'Subject': f"{m_row['Subject']} ({m_row['Subject Code']})",
+                    'Class': f"{m_row['Class']} ({m_row['Class Code']})",
                     'timestamp': m_row['Time']
                 })
             master_df = format_attendance_for_export(master_records)

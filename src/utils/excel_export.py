@@ -41,8 +41,10 @@ def format_attendance_for_export(records):
             row['Detection Source'] = r['Source']
         if 'timestamp' in r:
             row['Date & Time'] = r['timestamp']
-        if 'Subject' in r:
-            row['Subject'] = r['Subject']
+        if 'Class' in r:
+            row['Class'] = r['Class']
+        elif 'Subject' in r:
+            row['Class'] = r['Subject']
             
         rows.append(row)
 

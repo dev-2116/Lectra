@@ -43,8 +43,8 @@ Lectra (**Lecture + Technology**) is an **AI-powered attendance management syste
 |---------|-------------|
 | **Face-Based Attendance** | Upload or capture class photos — AI identifies enrolled students using face recognition |
 | **Voice-Based Attendance** | Record classroom audio — AI identifies students by their voice signatures |
-| **Subject Management** | Create subjects with unique codes, track enrolled students and class count |
-| **QR Code Sharing** | Generate QR codes & shareable links for students to join subjects instantly |
+| **Class Management** | Create classes with unique class codes, track enrolled students and session counts |
+| **QR Code Sharing** | Generate QR codes & shareable links for students to join classes instantly |
 | **Attendance Records** | View full attendance history with present/total stats per session |
 | **Multi-Photo Support** | Add multiple photos for better accuracy before running analysis |
 
@@ -53,8 +53,8 @@ Lectra (**Lecture + Technology**) is an **AI-powered attendance management syste
 |---------|-------------|
 | **Face ID Login** | Login using your face — no passwords needed |
 | **Quick Registration** | New students register with just a selfie + name + optional voice sample |
-| **Subject Enrollment** | Join classes via subject code, QR scan, or shareable link |
-| **Attendance Tracking** | View personal attendance stats per subject |
+| **Class Enrollment** | Join classes via class code, QR scan, or shareable link |
+| **Attendance Tracking** | View personal attendance stats per class |
 | **Auto-Enroll via Link** | Click a shared link → automatically enrolled in the class |
 
 ---
@@ -90,14 +90,14 @@ lectra/
 │   ├── components/                 # Reusable UI components
 │   │   ├── header.py               # App header/logo
 │   │   ├── footer.py               # App footer
-│   │   ├── subject_card.py         # Subject display card
+│   │   ├── class_card.py           # Class display card
 │   │   ├── attendance_result.py    # Attendance results table + confirm/discard
 │   │   ├── add_photos.py           # Photo upload/capture dialog
 │   │   ├── voice_attendance.py     # Voice attendance recording dialog
 │   │   ├── auto_enroll.py          # Auto-enrollment via shared link
-│   │   ├── dialogue_create_subject.py
-│   │   ├── dialogue_enroll_subject.py
-│   │   └── dialogue_share_subject.py
+│   │   ├── dialogue_create_class.py
+│   │   ├── dialogue_enroll_class.py
+│   │   └── dialogue_share_class.py
 │   │
 │   ├── pipelines/                  # AI/ML pipelines
 │   │   ├── face_pipeline.py        # Face detection, embedding, SVM training
@@ -141,31 +141,39 @@ CREATE TABLE students (
   voice_embedding JSONB
 );
 
--- Subjects table
-CREATE TABLE subjects (
-  subject_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  subject_code TEXT UNIQUE NOT NULL,
+-- Classes table (Teacher has class name & unique class code)
+CREATE TABLE classes (
+  class_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  class_code TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
-  section TEXT,
   teacher_id BIGINT REFERENCES teachers(teacher_id)
 );
 
--- Student-Subject enrollment
-CREATE TABLE subject_students (
+-- Student-Class enrollment
+CREATE TABLE class_students (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   student_id BIGINT REFERENCES students(student_id),
-  subject_id BIGINT REFERENCES subjects(subject_id),
-  UNIQUE(student_id, subject_id)
+  class_id BIGINT REFERENCES classes(class_id),
+  UNIQUE(student_id, class_id)
 );
 
 -- Attendance logs
 CREATE TABLE attendance_logs (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   student_id BIGINT REFERENCES students(student_id),
-  subject_id BIGINT REFERENCES subjects(subject_id),
+  class_id BIGINT REFERENCES classes(class_id),
   timestamp TIMESTAMPTZ,
   is_present BOOLEAN DEFAULT FALSE
 );
+
+-- 🔄 Optional Migration (if upgrading an existing database from subjects):
+-- ALTER TABLE subjects RENAME TO classes;
+-- ALTER TABLE classes RENAME COLUMN subject_id TO class_id;
+-- ALTER TABLE classes RENAME COLUMN subject_code TO class_code;
+-- ALTER TABLE classes DROP COLUMN IF EXISTS section;
+-- ALTER TABLE subject_students RENAME TO class_students;
+-- ALTER TABLE class_students RENAME COLUMN subject_id TO class_id;
+-- ALTER TABLE attendance_logs RENAME COLUMN subject_id TO class_id;
 ```
 
 </details>

@@ -1,0 +1,1 @@
+from src.components.dialogue_share_subject import share_class_dialogue, share_subject_dialogue

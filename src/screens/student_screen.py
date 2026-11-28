@@ -1,96 +1,94 @@
-
 from src.database.db import (
     create_student,
     get_all_students,
-    get_student_subjects,
-    unenroll_student_from_subject,
+    get_student_classes,
+    unenroll_student_from_class,
     get_student_attendance,
     sync_student_past_attendance
 )
 from src.ui.base_layout import *
 from src.components.header import header_dash
 from src.pipelines.voice_pipeline import get_voice_embedding
-from src.pipelines.face_pipeline import predict_attendance,get_face_embeddings,train_classifier
+from src.pipelines.face_pipeline import predict_attendance, get_face_embeddings, train_classifier
 from src.components.dialogue_enroll_subject import enroll_dialog
 import streamlit as st
 from PIL import Image
 import numpy as np
 import time
-from src.components.subject_card import subject_card
+from src.components.subject_card import class_card
 
 def student_dashboard():
-    
     student_data = st.session_state.student_data
-    student_id=student_data['student_id']
+    student_id = student_data['student_id']
     c1, c2 = st.columns(2, vertical_alignment='center', gap='xxlarge')
     with c1:
         header_dash()
     with c2:
         st.header(f"Welcome back {student_data['name']}! ")
 
-        if st.button('Go back',type='secondary',
-    key='loginbackbtn',width='stretch'):
-            st.session_state['is_logged_in'] =False
+        if st.button('Go back', type='secondary', key='loginbackbtn', width='stretch'):
+            st.session_state['is_logged_in'] = False
             del st.session_state.student_data
             st.rerun() 
     st.space()
-    c1,c2=st.columns(2)           
+    c1, c2 = st.columns(2)           
     with c1:
-        st.subheader('Your enrnrolled subjects')
+        st.subheader('Your Enrolled Classes')
     with c2:
-        if st.button('Enroll in Subject',type='primary',width='stretch'):
+        if st.button('Join a Class', type='primary', width='stretch'):
             enroll_dialog()
 
     st.divider()                 
-    with st.spinner('Loading your subjects...'):
+    with st.spinner('Loading your classes...'):
         sync_student_past_attendance(student_id)
-        subjects = get_student_subjects(student_id)      
+        classes = get_student_classes(student_id)      
         logs = get_student_attendance(student_id)
 
-    stats_map = {}
+    if not classes:
+        st.info("You haven't joined any classes yet. Click **'Join a Class'** above with your Class Code to join!")
+        return
 
+    stats_map = {}
     for log in logs:
-        sid = log['subject_id']
-        if sid not in stats_map:
-            stats_map[sid] = {'attended': 0, 'total': 0}
+        cid = log.get('class_id') or log.get('subject_id')
+        if cid not in stats_map:
+            stats_map[cid] = {'attended': 0, 'total': 0}
         if log.get('is_present'):
-            stats_map[sid]['attended'] += 1
-        stats_map[sid]['total'] += 1
+            stats_map[cid]['attended'] += 1
+        stats_map[cid]['total'] += 1
+
     cols = st.columns(2)
-    def get_unenroll_callback(current_sid):
+    def get_unenroll_callback(current_cid):
         def draw_button():
-            # Add a unique key based on the subject ID!
-            if st.button("Unenroll from this course", key=f"unenroll_{current_sid}", type='tertiary', width='stretch'):
-                unenroll_student_from_subject(student_id, current_sid)
+            if st.button("Leave this class", key=f"unenroll_{current_cid}", type='tertiary', width='stretch'):
+                unenroll_student_from_class(student_id, current_cid)
                 st.toast("Unenrolled successfully!")
                 time.sleep(1)
                 st.rerun()
         return draw_button
 
-    # 2. Iterate through subjects
-    for i, sub_node in enumerate(subjects):
-        sub = sub_node['subjects']
-        sid = sub['subject_id']
-        stats = stats_map.get(sid, {'attended': 0, 'total': 0})
+    for i, c_node in enumerate(classes):
+        c_obj = c_node.get('classes') or c_node.get('subjects') or {}
+        cid = c_obj.get('class_id') or c_obj.get('subject_id')
+        stats = stats_map.get(cid, {'attended': 0, 'total': 0})
         total = stats['total']
         attended = stats['attended']
         absent = max(0, total - attended)
         pct = f"{round((attended / total) * 100)}%" if total > 0 else "0%"
         
         with cols[i % 2]:
-            subject_card(
-                name=sub['name'],
-                code=sub['subject_code'],
-                section=sub['section'],
+            class_card(
+                name=c_obj.get('name', 'Untitled Class'),
+                code=c_obj.get('class_code') or c_obj.get('subject_code', ''),
                 stats=[
                     ('📅', 'Total', total),
                     ('✅', 'Attended', attended),
                     ('❌', 'Absent', absent),
                     ('📊', 'Rate', pct)
                 ],
-                # Pass the dynamically generated function to the card
-                footer_callback=get_unenroll_callback(sid)
+                footer_callback=get_unenroll_callback(cid)
             )
+
 def student_screen():
     style_base_layout()
     style_background_layout()
@@ -98,80 +96,83 @@ def student_screen():
         student_dashboard()
         return
 
-    show_registration=False
-
-    c1,c2=st.columns(2)
-
+    c1, c2 = st.columns(2, vertical_alignment='center')
     with c1: header_dash()
-
     with c2:
-        if st.button('Go back'):
-            st.session_state['login_type']=None
+        st.header('Student Login')
+        if st.button('Go back', width='stretch'):
+            st.session_state['login_type'] = None
             st.rerun()
+    st.divider()
 
-    st.header('Login using Face ID')
+    all_students = get_all_students()
+    all_students = [s for s in all_students if s.get('face_embedding') is not None]
 
-    photo_source=st.camera_input('Login using your face')
+    if not all_students:
+        st.warning('No students registered yet. Please register below!')
+    else:
+        cam_photo = st.camera_input("Verify your identity with Face ID")
+        if cam_photo is not None:
+            with st.spinner("Analyzing your face..."):
+                img = Image.open(cam_photo).convert("RGB")
+                img_array = np.array(img)
+                embeddings = get_face_embeddings(img_array)
+                if not embeddings:
+                    st.warning("No face detected. Please position your face clearly in good lighting.")
+                else:
+                    classifier, label_encoder = train_classifier(all_students)
+                    emb = embeddings[0]
+                    prediction = classifier.predict([emb])
+                    probabilities = classifier.predict_proba([emb])[0]
+                    student_id = label_encoder.inverse_transform(prediction)[0]
+                    confidence = max(probabilities)
+                    current_student_data = next((s for s in all_students if s['student_id'] == student_id), None)
+                    if current_student_data:
+                        actual_emb = np.array(current_student_data['face_embedding'])
+                        distance = np.linalg.norm(emb - actual_emb)
+                        if distance <= 0.6:
+                            st.session_state['user_role'] = 'student'
+                            st.session_state['is_logged_in'] = True
+                            st.session_state.student_data = current_student_data
+                            st.rerun()
+                        else:
+                            st.warning("Face not recognized or distance too high. Try registering or retaking.")
 
-    image_np=None
-    if photo_source:
-        image_np=np.array(Image.open(photo_source).convert("RGB"))
-        with st.spinner('AI scanning...'):
-            detected,_,num_faces=predict_attendance(image_np)
+    st.divider()
+    st.markdown("### New Student? Register Here")
+    new_student_name = st.text_input("Enter your full name")
+    new_student_photo = st.camera_input("Take a clear profile selfie for Face ID")
+    new_student_voice = st.audio_input("Record voice sample saying 'I am present' (optional)")
 
-        if num_faces==0: st.warning('No face detected')
-        elif num_faces>1: st.warning('Multiple faces detected')
-        elif detected:
-            student_id=list(detected.keys())[0]
-            student=next((s for s in get_all_students() if s['student_id']==student_id),None)
-            if student:
-                st.session_state.is_logged_in=True
-                st.session_state.user_role='student'
-                st.session_state.student_data=student
+    if st.button('Create Account', type='primary', width='stretch'):
+        if not new_student_name:
+            st.warning("Please enter your name.")
+            return
+        if not new_student_photo:
+            st.warning("Please capture a photo for Face ID login.")
+            return
 
-                st.toast(f'Welcome back {student["name"]}!')
+        with st.spinner("Setting up your AI profile..."):
+            img = Image.open(new_student_photo).convert("RGB")
+            embeddings = get_face_embeddings(np.array(img))
+            if not embeddings:
+                st.error("No face detected in photo. Please ensure face is clearly visible.")
+                return
 
+            face_emb = embeddings[0].tolist()
+            voice_emb = None
+            if new_student_voice is not None:
+                try:
+                    voice_emb = get_voice_embedding(new_student_voice.read())
+                    if voice_emb is not None:
+                        voice_emb = voice_emb.tolist()
+                except Exception as e:
+                    st.warning(f"Voice embedding generation failed: {e}")
+
+            try:
+                res = create_student(new_student_name, face_emb, voice_emb)
+                st.success("Account created successfully! You can now log in using Face ID above.")
                 time.sleep(1)
                 st.rerun()
-
-        else:
-            st.info('Face not recognized')
-            show_registration=True
-
-    if show_registration:
-
-        st.header('Register New Student')
-        new_name=st.text_input('Enter your name')
-        audio_data=st.audio_input('Record voice (optional)')
-        if st.button('Create Account'):
-            if not new_name or image_np is None:
-                st.warning('Name and face required')
-            else:
-                with st.spinner('Creating account...'):
-                    encodings=get_face_embeddings(image_np)
-                    if not encodings:
-                        st.error('Face not detected')
-                    else:
-                        face_emb=encodings[0].tolist()
-                        voice_emb=None
-                        if audio_data:
-                            try: voice_emb=get_voice_embedding(audio_data.read())
-                            except: pass
-
-                        response_data=create_student(new_name,face_emb,voice_emb)
-
-                        if response_data:
-
-                            train_classifier()
-
-                            st.session_state.is_logged_in=True
-                            st.session_state.user_role='student'
-                            st.session_state.student_data=response_data[0]
-
-                            st.toast(f'Welcome {new_name}!')
-
-                            time.sleep(1)
-                            st.rerun()
-
-                        else: st.error('Account creation failed')
-
+            except Exception as e:
+                st.error(f"Error creating account: {e}")

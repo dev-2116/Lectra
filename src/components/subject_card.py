@@ -1,6 +1,20 @@
 import streamlit as st
 
-def subject_card(name, code, section, stats=None, footer_callback=None):
+def class_card(name, code, section=None, stats=None, footer_callback=None):
+
+    section_html = ""
+    if section:
+        section_html = f"""
+<p style="
+margin-top: 6px;
+margin-bottom: 12px;
+color: #64748B;
+font-size: 0.92rem;
+font-family: 'Outfit', sans-serif;
+">
+Section &bull; <b>{section}</b>
+</p>
+"""
 
     html = f"""
 <div style="
@@ -13,8 +27,8 @@ box-shadow: 0 4px 20px rgba(0, 128, 255, 0.06);
 transition: all 0.2s ease-in-out;
 ">
 
-<div style="display:flex; justify-content:space-between; align-items:center;">
-<h3 style="margin:0; color:#0F172A; font-size:1.4rem; font-family:'Outfit',sans-serif; font-weight:700;">
+<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: {'6px' if not section else '0'};">
+<h3 style="margin:0; color:#0F172A; font-size:1.35rem; font-family:'Outfit',sans-serif; font-weight:700;">
 {name}
 </h3>
 <span style="
@@ -30,15 +44,7 @@ font-family: 'Outfit', sans-serif;
 {code}
 </span>
 </div>
-
-<p style="
-margin-top: 6px;
-color: #64748B;
-font-size: 0.92rem;
-font-family: 'Outfit', sans-serif;
-">
-Section &bull; <b>{section}</b>
-</p>
+{section_html}
 """
 
     if stats:
@@ -68,3 +74,6 @@ font-weight: 500;
 
     if footer_callback:
         footer_callback()
+
+# Legacy alias
+subject_card = class_card

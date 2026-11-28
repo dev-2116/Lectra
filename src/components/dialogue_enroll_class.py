@@ -1,0 +1,1 @@
+from src.components.dialogue_enroll_subject import enroll_dialog
