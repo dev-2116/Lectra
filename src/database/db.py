@@ -314,33 +314,77 @@ def get_student_attendance(student_id):
         return []
 
 def create_attendance(logs):
-    """Inserts attendance logs, ensuring compatibility with both class_id/subject_id and meal columns."""
+    """
+    Inserts attendance logs, ensuring complete backward and forward compatibility
+    with any combination of class_id / subject_id and with or without the meal column.
+    """
     if not supabase or not logs:
         return []
-    try:
-        response = supabase.table('attendance_logs').insert(logs).execute()
-        return response.data
-    except Exception as e:
-        # First fallback: If class_id / subject_id is mismatched
-        fallback_logs = []
-        for l in logs:
-            fl = dict(l)
-            if 'class_id' in fl and 'subject_id' not in fl:
-                fl['subject_id'] = fl['class_id']
-            elif 'subject_id' in fl and 'class_id' not in fl:
-                fl['class_id'] = fl['subject_id']
-            fallback_logs.append(fl)
+
+    # Prepare exact column variants (mutually exclusive so extra columns never cause PGRST204)
+    logs_class_meal = []
+    logs_subject_meal = []
+    logs_class_no_meal = []
+    logs_subject_no_meal = []
+
+    for l in logs:
+        cid = l.get('class_id') or l.get('subject_id')
+        sid = l.get('student_id')
+        ts = l.get('timestamp')
+        present = bool(l.get('is_present', False))
+        meal = l.get('meal', '-')
+
+        logs_class_meal.append({
+            'student_id': sid,
+            'class_id': cid,
+            'timestamp': ts,
+            'is_present': present,
+            'meal': meal
+        })
+        logs_subject_meal.append({
+            'student_id': sid,
+            'subject_id': cid,
+            'timestamp': ts,
+            'is_present': present,
+            'meal': meal
+        })
+        logs_class_no_meal.append({
+            'student_id': sid,
+            'class_id': cid,
+            'timestamp': ts,
+            'is_present': present
+        })
+        logs_subject_no_meal.append({
+            'student_id': sid,
+            'subject_id': cid,
+            'timestamp': ts,
+            'is_present': present
+        })
+
+    # Try variants in sequence:
+    # 1. Modern schema (class_id + meal)
+    # 2. Legacy schema with meal (subject_id + meal)
+    # 3. Modern schema without meal (class_id)
+    # 4. Legacy schema without meal (subject_id)
+    variants = [
+        logs_class_meal,
+        logs_subject_meal,
+        logs_class_no_meal,
+        logs_subject_no_meal
+    ]
+
+    last_error = None
+    for variant in variants:
         try:
-            response = supabase.table('attendance_logs').insert(fallback_logs).execute()
+            response = supabase.table('attendance_logs').insert(variant).execute()
             return response.data
-        except Exception:
-            # Second fallback: If 'meal' column is not yet added in remote Supabase table schema
-            try:
-                clean_logs = [{k: v for k, v in l.items() if k != 'meal'} for l in fallback_logs]
-                response = supabase.table('attendance_logs').insert(clean_logs).execute()
-                return response.data
-            except Exception:
-                raise e
+        except Exception as e:
+            last_error = e
+            continue
+
+    if last_error:
+        raise last_error
+    return []
 
 def get_attendance_for_teacher(teacher_id):
     """Fetches attendance logs for all classes belonging to a teacher."""
