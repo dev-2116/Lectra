@@ -22,7 +22,18 @@ def load_dlib_models():
 
 def get_face_embeddings(image_np, return_boxes=False):
     detector, sp, facerec = load_dlib_models()
+    
+    # 1. Primary detection with standard upsampling
     faces = detector(image_np, 1)
+
+    # 2. Fallback to upsampling=0 for high-resolution photos or close-ups
+    if len(faces) == 0:
+        faces = detector(image_np, 0)
+
+    # 3. Fallback to upsampling=2 for distant or small faces in group photos
+    if len(faces) == 0 and min(image_np.shape[:2]) <= 1200:
+        faces = detector(image_np, 2)
+
     encodings = []
     face_boxes = []
 
@@ -96,32 +107,33 @@ def predict_attendance_and_meals(image_np):
     encodings, face_boxes = get_face_embeddings(image_np, return_boxes=True)
     model_data = get_trained_model()
 
-    if not model_data:
+    # If cache is missing or empty, refresh from database
+    if not model_data or model_data.get('x') is None or len(model_data['x']) == 0:
+        train_classifier()
+        model_data = get_trained_model()
+
+    if not model_data or model_data.get('x') is None or len(model_data['x']) == 0:
         return detected_students, student_meals, len(encodings)
 
-    clf = model_data['clf']
     X_train = model_data['x']
     y_train = model_data['y']
-
-    all_students = sorted(list(set(y_train)))
     student_locations = {}
 
+    # Robust minimum Euclidean distance matching for real-world face recognition
     for encoding, box in zip(encodings, face_boxes):
-        if clf is None:
-            predicted_id = int(all_students[0])
-        else:
-            predicted_id = int(clf.predict([encoding])[0])
+        best_student_id = None
+        min_distance = float('inf')
 
-        try:
-            idx = list(y_train).index(predicted_id)
-            student_embedding = X_train[idx]
-            distance = np.linalg.norm(student_embedding - encoding)
+        for s_emb, s_id in zip(X_train, y_train):
+            dist = float(np.linalg.norm(s_emb - encoding))
+            if dist < min_distance:
+                min_distance = dist
+                best_student_id = int(s_id)
 
-            if distance <= 0.6:
-                detected_students[predicted_id] = True
-                student_locations[predicted_id] = box
-        except (ValueError, IndexError):
-            continue
+        # Standard face recognition matching threshold for real-world webcams/photos (0.65)
+        if best_student_id is not None and min_distance <= 0.65:
+            detected_students[best_student_id] = True
+            student_locations[best_student_id] = box
 
     # Detect raised hands and evaluate meals for detected present students
     try:

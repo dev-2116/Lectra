@@ -17,10 +17,11 @@ from src.components.add_photos import add_phhotos_dialog
 from src.components.attendance_result import show_attendance_results
 from src.components.voice_attendance import voice_attendance_dialog
 
-from src.pipelines.face_pipeline import predict_attendance, predict_attendance_and_meals
+from src.pipelines.face_pipeline import predict_attendance, predict_attendance_and_meals, train_classifier
 from src.utils.excel_export import format_attendance_for_export, generate_excel_bytes
 
 from src.database.config import supabase
+from PIL import Image, ImageOps
 
 import numpy as np
 import pandas as pd
@@ -186,13 +187,16 @@ def teacher_take_attendance():
             ):
 
                 with st.spinner('Analyzing faces and hand gestures...'):
+                    train_classifier()
 
                     all_detected_ids = {}
                     all_detected_meals = {}
 
                     for idx, img in enumerate(st.session_state.attendance_images):
 
-                        image_np = np.array(img.convert('RGB'))
+                        # Normalize orientation from camera EXIF
+                        corrected_img = ImageOps.exif_transpose(img)
+                        image_np = np.array(corrected_img.convert('RGB'))
 
                         detected, student_meals, _ = predict_attendance_and_meals(image_np)
 

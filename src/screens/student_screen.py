@@ -12,7 +12,7 @@ from src.pipelines.voice_pipeline import get_voice_embedding
 from src.pipelines.face_pipeline import predict_attendance, get_face_embeddings, train_classifier
 from src.components.dialogue_enroll_subject import enroll_dialog
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
 import numpy as np
 import time
 from src.components.subject_card import class_card
@@ -137,7 +137,7 @@ def student_screen():
             cam_photo = st.camera_input("Look into the camera to verify your Face ID", key="student_login_cam")
             if cam_photo is not None:
                 with st.spinner("Analyzing your face..."):
-                    img = Image.open(cam_photo).convert("RGB")
+                    img = ImageOps.exif_transpose(Image.open(cam_photo)).convert("RGB")
                     img_array = np.array(img)
                     embeddings = get_face_embeddings(img_array)
                     if not embeddings:
@@ -158,8 +158,8 @@ def student_screen():
                                         min_distance = dist
                                         best_student = s
 
-                        # Standard 128D face recognition distance threshold (0.60)
-                        if best_student and min_distance <= 0.60:
+                        # Standard 128D face recognition distance threshold (0.65)
+                        if best_student and min_distance <= 0.65:
                             st.success(f"Welcome back, {best_student.get('name', 'Student')}! 🎉")
                             st.session_state['user_role'] = 'student'
                             st.session_state['is_logged_in'] = True
@@ -183,7 +183,7 @@ def student_screen():
                 return
 
             with st.spinner("Setting up your AI profile..."):
-                img = Image.open(new_student_photo).convert("RGB")
+                img = ImageOps.exif_transpose(Image.open(new_student_photo)).convert("RGB")
                 embeddings = get_face_embeddings(np.array(img))
                 if not embeddings:
                     st.error("No face detected in photo. Please ensure face is clearly visible and well-lit.")

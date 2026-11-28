@@ -1,8 +1,8 @@
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
 import numpy as np
 
-@st.dialog('Captture or upload photos')
+@st.dialog('Capture or upload photos')
 def add_phhotos_dialog():
     
     st.write("Add classroom photos to scan for attendance.")
@@ -18,20 +18,22 @@ def add_phhotos_dialog():
     with tab2:
         type_upload= 'primary' if st.session_state.photo_tab == 'upload' else 'tertiary'
         if st.button('Upload Photo',icon='📁',type=type_upload,width='stretch'):
-            st.session_state.photo_tab='Upload'
+            st.session_state.photo_tab='upload'
             st.rerun()
 
     if st.session_state.photo_tab=='camera':
         cam_input=st.camera_input("Take Snapshot")
         if cam_input:
-            st.session_state.attendance_images.append(Image.open(cam_input))
+            img = ImageOps.exif_transpose(Image.open(cam_input))
+            st.session_state.attendance_images.append(img)
             st.toast('Photo Captured')
             st.rerun()
-    if st.session_state.photo_tab=='Upload':
+    if st.session_state.photo_tab=='upload':
         uploaded_file=st.file_uploader("Choose a photo", type=["jpg", "jpeg", "png"],accept_multiple_files=True,key='dialog_upload')
         if uploaded_file:
           for f in uploaded_file:
-            st.session_state.attendance_images.append(Image.open(f))
+            img = ImageOps.exif_transpose(Image.open(f))
+            st.session_state.attendance_images.append(img)
           st.toast('Photo Uploaded')
           st.rerun()
     st.divider()
