@@ -1,5 +1,7 @@
+
 build-essential
 cmake
 libopenblas-dev
-libglib2.0-1
+libglib2.0-0t64
+libgl1
 ffmpeg
