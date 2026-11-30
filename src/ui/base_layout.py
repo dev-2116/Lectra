@@ -56,6 +56,178 @@ def style_background_dashboard():
     )
 
 
+def style_dashboard_layout():
+    st.markdown(
+        """
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap');
+
+        /* Hide Streamlit default chrome */
+        #MainMenu, footer, header {
+            visibility: hidden;
+            height: 0;
+        }
+
+        .stApp {
+            background-color: #F8FAFC !important;
+            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
+        }
+
+        /* Wide Container for SaaS Dashboard */
+        .block-container {
+            max-width: 1380px !important;
+            padding-top: 1.5rem !important;
+            padding-bottom: 3rem !important;
+            padding-left: 2.2rem !important;
+            padding-right: 2.2rem !important;
+        }
+
+        /* Modern Sidebar */
+        section[data-testid="stSidebar"] {
+            background-color: #FFFFFF !important;
+            border-right: 1px solid #E2E8F0 !important;
+            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.02) !important;
+            width: 255px !important;
+        }
+
+        section[data-testid="stSidebar"] .block-container {
+            padding: 1.2rem 1rem !important;
+        }
+
+        /* Sleek Sidebar Navigation Buttons */
+        section[data-testid="stSidebar"] button {
+            border-radius: 12px !important;
+            font-size: 0.95rem !important;
+            font-weight: 600 !important;
+            padding: 0.65rem 1rem !important;
+            min-height: 44px !important;
+            text-align: left !important;
+            justify-content: flex-start !important;
+            margin-bottom: 0.35rem !important;
+            transition: all 0.15s ease-in-out !important;
+        }
+
+        /* Headings & Text */
+        h1, h2, h3, h4 {
+            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
+            color: #0F172A !important;
+            font-weight: 700 !important;
+            letter-spacing: -0.3px !important;
+        }
+
+        p, span, label {
+            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
+            color: #334155;
+        }
+
+        /* Clean SaaS Cards */
+        .attend-card {
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.03);
+            margin-bottom: 20px;
+        }
+
+        /* Inputs & Dropdowns */
+        div[data-baseweb="select"] > div {
+            border-radius: 10px !important;
+            border-color: #CBD5E1 !important;
+            background-color: #FFFFFF !important;
+            font-size: 0.92rem !important;
+        }
+
+        input {
+            border-radius: 10px !important;
+            border: 1.5px solid #CBD5E1 !important;
+            background-color: #FFFFFF !important;
+            font-size: 0.92rem !important;
+            padding: 0.6rem 0.85rem !important;
+        }
+
+        input:focus {
+            border-color: #2563EB !important;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
+        }
+
+        /* Primary Blue Buttons */
+        button[data-testid="baseButton-primary"],
+        button[kind="primary"] {
+            background: #2563EB !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 10px !important;
+            font-weight: 600 !important;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28) !important;
+            transition: all 0.2s ease !important;
+        }
+
+        button[data-testid="baseButton-primary"]:hover,
+        button[kind="primary"]:hover {
+            background: #1D4ED8 !important;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.38) !important;
+            transform: translateY(-1px) !important;
+        }
+
+        /* Secondary Clean White Buttons */
+        button[data-testid="baseButton-secondary"],
+        button[kind="secondary"] {
+            background: #FFFFFF !important;
+            color: #334155 !important;
+            border: 1.5px solid #E2E8F0 !important;
+            border-radius: 10px !important;
+            font-weight: 600 !important;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+            transition: all 0.15s ease !important;
+        }
+
+        button[data-testid="baseButton-secondary"]:hover,
+        button[kind="secondary"]:hover {
+            background: #F8FAFC !important;
+            border-color: #CBD5E1 !important;
+            color: #0F172A !important;
+        }
+
+        /* Table Custom Styling */
+        div[data-testid="stDataFrame"] {
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #E2E8F0;
+        }
+
+        /* Badge Utilities */
+        .pill-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 0.82rem;
+            font-weight: 600;
+        }
+        .pill-success {
+            background-color: #ECFDF5;
+            color: #059669;
+        }
+        .pill-danger {
+            background-color: #FEF2F2;
+            color: #DC2626;
+        }
+        .pill-blue {
+            background-color: #EFF6FF;
+            color: #2563EB;
+        }
+        .pill-purple {
+            background-color: #F5F3FF;
+            color: #7C3AED;
+        }
+
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
+
+
 def style_base_layout():
     st.markdown(
         """

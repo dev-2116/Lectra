@@ -561,3 +561,221 @@ get_teacher_subjects = get_teacher_classes
 enroll_student_to_subject = enroll_student_to_class
 unenroll_student_from_subject = unenroll_student_from_class
 get_student_subjects = get_student_classes
+
+
+# ================= MODERN SAAS ATTENDAI HELPERS =================
+
+def parse_class_and_division(class_name):
+    """
+    Parses class name into standard/class and division.
+    e.g. 'Class 10 - Division A' -> ('Class 10', 'Division A')
+         'Class 8 - A'          -> ('Class 8', 'Division A')
+         '10-A'                 -> ('Class 10', 'Division A')
+         'Class 7'              -> ('Class 7', 'Division A')
+    """
+    if not class_name:
+        return ("Class 10", "Division A")
+
+    clean = str(class_name).strip()
+    if " - Division " in clean:
+        parts = clean.split(" - Division ", 1)
+        return (parts[0].strip(), f"Division {parts[1].strip()}")
+    elif " — " in clean:
+        parts = clean.split(" — ", 1)
+        div = parts[1].strip()
+        div_label = div if "division" in div.lower() else f"Division {div}"
+        return (parts[0].strip(), div_label)
+    elif " - " in clean:
+        parts = clean.split(" - ", 1)
+        div = parts[1].strip()
+        div_label = div if "division" in div.lower() else f"Division {div}"
+        return (parts[0].strip(), div_label)
+    elif "-" in clean and len(clean.split("-")) == 2:
+        parts = clean.split("-")
+        cls = parts[0].strip()
+        cls_label = f"Class {cls}" if not cls.lower().startswith("class") else cls
+        div = parts[1].strip()
+        div_label = f"Division {div}" if not div.lower().startswith("division") else div
+        return (cls_label, div_label)
+    else:
+        cls_label = clean if clean.lower().startswith("class") else f"Class {clean}"
+        return (cls_label, "Division A")
+
+def get_division_letter(division_str):
+    """Extracts 'A' from 'Division A' or returns clean string."""
+    if not division_str:
+        return "A"
+    clean = str(division_str).replace("Division", "").strip()
+    return clean if clean else "A"
+
+def get_all_students_for_teacher(teacher_id):
+    """
+    Fetches all enrolled students across all classes owned by a teacher.
+    Returns: list of student dictionaries with class and division tags.
+    """
+    if not supabase or not teacher_id:
+        return []
+
+    classes = get_teacher_classes(teacher_id)
+    all_students = []
+    seen = set()
+
+    for c in classes:
+        cid = c.get('class_id')
+        cname = c.get('name', 'General')
+        std, div = parse_class_and_division(cname)
+        div_letter = get_division_letter(div)
+        std_num = std.replace('Class', '').strip()
+        class_badge = f"{std_num}-{div_letter}" if std_num else f"{std}-{div_letter}"
+
+        enrolled = get_class_enrolled_students(cid)
+        for s in enrolled:
+            key = (s['student_id'], cid)
+            if key not in seen:
+                seen.add(key)
+                all_students.append({
+                    'student_id': s['student_id'],
+                    'name': s['name'],
+                    'roll_no': str(s['roll_no']),
+                    'class_id': cid,
+                    'class_name': cname,
+                    'standard': std,
+                    'division': div,
+                    'division_letter': div_letter,
+                    'class_badge': class_badge,
+                    'has_face': bool(s.get('has_face')),
+                    'enrollment_id': s.get('enrollment_id')
+                })
+
+    def sort_key(st):
+        try:
+            return (st['class_badge'], int(st['roll_no']))
+        except Exception:
+            return (st['class_badge'], str(st['roll_no']))
+
+    all_students.sort(key=sort_key)
+    return all_students
+
+def get_attendance_sessions_for_teacher(teacher_id):
+    """
+    Aggregates attendance logs into structured sessions grouped by class_id and timestamp.
+    """
+    if not supabase or not teacher_id:
+        return []
+
+    logs = get_attendance_for_teacher(teacher_id)
+    if not logs:
+        return []
+
+    sessions_map = {}
+    from datetime import datetime
+
+    for r in logs:
+        cid = r.get('class_id') or (r.get('classes') or {}).get('class_id')
+        ts = str(r.get('timestamp') or '')
+        if not ts:
+            continue
+
+        # Group by first 16 characters e.g. '2026-11-30T20:28'
+        ts_key = ts[:16]
+        session_id = f"{cid}_{ts_key}"
+
+        if session_id not in sessions_map:
+            c_data = r.get('classes') or {}
+            c_name = c_data.get('name', 'General')
+            std, div = parse_class_and_division(c_name)
+            div_letter = get_division_letter(div)
+
+            parsed_date = "Today"
+            parsed_time = "Session"
+            try:
+                clean_ts = ts.replace("Z", "+00:00")
+                dt = datetime.fromisoformat(clean_ts)
+                parsed_date = dt.strftime("%d %b %Y")
+                parsed_time = dt.strftime("%I:%M %p").lower()
+            except Exception:
+                try:
+                    dt = datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S")
+                    parsed_date = dt.strftime("%d %b %Y")
+                    parsed_time = dt.strftime("%I:%M %p").lower()
+                except Exception:
+                    pass
+
+            sessions_map[session_id] = {
+                'session_id': session_id,
+                'class_id': cid,
+                'class_name': c_name,
+                'standard': std,
+                'division': div,
+                'division_letter': div_letter,
+                'timestamp_raw': ts,
+                'ts_key': ts_key,
+                'date_str': parsed_date,
+                'time_str': parsed_time,
+                'present_count': 0,
+                'total_count': 0,
+                'logs': []
+            }
+
+        is_pres = bool(r.get('is_present', False))
+        if is_pres:
+            sessions_map[session_id]['present_count'] += 1
+        sessions_map[session_id]['total_count'] += 1
+
+        student = r.get('students') or {}
+        sessions_map[session_id]['logs'].append({
+            'student_id': r.get('student_id'),
+            'student_name': student.get('name', 'Unknown'),
+            'roll_no': student.get('roll_no', str(r.get('student_id'))),
+            'is_present': is_pres,
+            'timestamp': ts
+        })
+
+    result = list(sessions_map.values())
+    result.sort(key=lambda x: x['timestamp_raw'], reverse=True)
+    return result
+
+def delete_attendance_session(class_id, ts_key):
+    """
+    Deletes all attendance logs matching a specific class and timestamp key.
+    """
+    if not supabase or not class_id or not ts_key:
+        return False
+    try:
+        # Match class_id and timestamp prefix
+        supabase.table('attendance_logs').delete().eq('class_id', class_id).like('timestamp', f"{ts_key}%").execute()
+        return True
+    except Exception:
+        try:
+            supabase.table('attendance_logs').delete().eq('subject_id', class_id).like('timestamp', f"{ts_key}%").execute()
+            return True
+        except Exception as e:
+            print(f"Error deleting attendance session: {e}")
+            return False
+
+def update_student_details(student_id, name=None, roll_no=None, class_id=None):
+    """
+    Updates student's name and/or roll number in students and class_students tables.
+    """
+    if not supabase or not student_id:
+        return False
+    try:
+        if name:
+            supabase.table('students').update({'name': str(name).strip()}).eq('student_id', student_id).execute()
+        if roll_no and class_id:
+            try:
+                supabase.table('class_students').update({'roll_no': str(roll_no).strip()}).eq('student_id', student_id).eq('class_id', class_id).execute()
+            except Exception:
+                try:
+                    supabase.table('subject_students').update({'roll_no': str(roll_no).strip()}).eq('student_id', student_id).eq('subject_id', class_id).execute()
+                except Exception:
+                    pass
+            try:
+                supabase.table('students').update({'roll_no': str(roll_no).strip()}).eq('student_id', student_id).execute()
+            except Exception:
+                pass
+        return True
+    except Exception as e:
+        print(f"Error updating student: {e}")
+        return False
+
