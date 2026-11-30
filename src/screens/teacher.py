@@ -391,22 +391,24 @@ def view_dashboard():
     with col_qa:
         st.markdown(
             """
-            <div class="attend-card" style="padding: 24px 24px 16px 24px; min-height: 240px;">
-                <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Quick Actions</div>
-                <div style="font-size: 0.88rem; color: #64748B; margin-bottom: 20px;">Manage your classroom easily.</div>
+            <div class="attend-card" style="padding: 24px 24px 18px 24px; min-height: 240px; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                    <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Quick Actions</div>
+                    <div style="font-size: 0.88rem; color: #64748B; margin-bottom: 18px;">Manage your classroom easily.</div>
+                </div>
             </div>
             """,
             unsafe_allow_html=True
         )
         c_qa1, c_qa2 = st.columns(1)
         with c_qa1:
-            if st.button("➕  Add New Student  →", type="secondary", key="dash_btn_quick_add", width="stretch"):
+            if st.button("➕  Add New Student  →", type="secondary", key="dash_btn_quick_add", width="stretch", help="Register student details and face photos"):
                 st.session_state.active_nav = "students"
                 st.session_state.show_add_student_dialog = True
                 st.rerun()
 
         with c_qa2:
-            if st.button("👁️  View Attendance  →", type="secondary", key="dash_btn_quick_view", width="stretch"):
+            if st.button("👁️  View Attendance  →", type="secondary", key="dash_btn_quick_view", width="stretch", help="Check previous attendance records"):
                 st.session_state.active_nav = "history"
                 st.rerun()
 
@@ -433,6 +435,10 @@ def _render_avatar(name):
 def view_students():
     teacher = st.session_state.teacher_data
     teacher_id = teacher.get('teacher_id')
+
+    if st.session_state.get('show_add_student_dialog'):
+        st.session_state.show_add_student_dialog = False
+        add_student_dialog()
 
     # Top Header
     col_t1, col_t2 = st.columns([2.5, 1.2], vertical_alignment="center")
@@ -675,6 +681,14 @@ def view_attendance():
                     <div style="font-size: 0.85rem; color: #64748B;">Upload a photo containing multiple students.</div>
                 </div>
             </div>
+            <div style="border: 2px dashed #CBD5E1; border-radius: 14px; padding: 32px 20px 20px 20px; text-align: center; background: #F8FAFC; margin-bottom: 16px;">
+                <div style="width: 48px; height: 48px; border-radius: 50%; background: #EFF6FF; color: #2563EB; display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 10px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);">
+                    ↑
+                </div>
+                <div style="font-size: 1.1rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Click to upload classroom photo</div>
+                <div style="font-size: 0.85rem; color: #64748B; font-weight: 500;">JPG, JPEG or PNG</div>
+                <div style="font-size: 0.78rem; color: #94A3B8;">Maximum 20 MB</div>
+            </div>
         </div>
         """,
         unsafe_allow_html=True
@@ -685,8 +699,9 @@ def view_attendance():
 
     if photo_mode == "Upload Image File":
         uploaded_image = st.file_uploader(
-            "Click to upload classroom photo (JPG, JPEG or PNG — Max 20 MB)",
+            "Upload classroom photo",
             type=['jpg', 'jpeg', 'png'],
+            label_visibility="collapsed",
             key="att_file_upload"
         )
     else:
@@ -711,14 +726,20 @@ def view_attendance():
             corrected_img = ImageOps.exif_transpose(img_pil)
             image_np = np.array(corrected_img.convert('RGB'))
 
-            detected_ids, _, _ = predict_attendance(image_np, candidate_student_ids=candidate_ids)
+            detected_ids, _, num_detected = predict_attendance(image_np, candidate_student_ids=candidate_ids)
+
+            if num_detected == 0:
+                st.warning("⚠️ No faces were detected in the classroom photograph. Please make sure the photo is well-lit and students are facing the camera.")
 
             attendance_results = []
             attendance_logs = []
             curr_ts = datetime.now().isoformat()
 
+            detected_keys = [str(k) for k in (detected_ids or {}).keys()]
+
             for s in enrolled_students:
-                is_pres = s['student_id'] in (detected_ids or [])
+                s_id = s['student_id']
+                is_pres = (s_id in (detected_ids or {})) or (str(s_id) in detected_keys)
                 status_str = "Present" if is_pres else "Absent"
                 mark_str = "P" if is_pres else "A"
 

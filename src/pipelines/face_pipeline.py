@@ -119,10 +119,10 @@ def predict_attendance(image_np, candidate_student_ids=None):
 
     # Filter to candidate students if specified
     if candidate_student_ids is not None:
-        candidate_set = set(int(cid) for cid in candidate_student_ids)
+        candidate_set = set(str(cid).strip() for cid in candidate_student_ids if cid is not None)
         filtered_X, filtered_y = [], []
         for x_vec, y_id in zip(X_train, y_train):
-            if int(y_id) in candidate_set:
+            if str(y_id).strip() in candidate_set:
                 filtered_X.append(x_vec)
                 filtered_y.append(y_id)
         if filtered_X:
@@ -140,7 +140,7 @@ def predict_attendance(image_np, candidate_student_ids=None):
             dist = float(np.linalg.norm(s_emb - encoding))
             if dist < min_distance:
                 min_distance = dist
-                best_student_id = int(s_id)
+                best_student_id = int(s_id) if str(s_id).isdigit() else str(s_id)
 
         # Standard face recognition matching threshold for real-world webcams/photos (0.65)
         if best_student_id is not None and min_distance <= 0.65:

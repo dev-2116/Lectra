@@ -738,20 +738,27 @@ def get_attendance_sessions_for_teacher(teacher_id):
 def delete_attendance_session(class_id, ts_key):
     """
     Deletes all attendance logs matching a specific class and timestamp key.
+    Uses robust gte/lte timestamp ranges to guarantee PostgreSQL timestamptz compatibility.
     """
     if not supabase or not class_id or not ts_key:
         return False
+    start_ts = f"{ts_key}:00"
+    end_ts = f"{ts_key}:59.999999"
     try:
-        # Match class_id and timestamp prefix
-        supabase.table('attendance_logs').delete().eq('class_id', class_id).like('timestamp', f"{ts_key}%").execute()
+        supabase.table('attendance_logs').delete().eq('class_id', class_id).gte('timestamp', start_ts).lte('timestamp', end_ts).execute()
         return True
     except Exception:
         try:
-            supabase.table('attendance_logs').delete().eq('subject_id', class_id).like('timestamp', f"{ts_key}%").execute()
+            supabase.table('attendance_logs').delete().eq('subject_id', class_id).gte('timestamp', start_ts).lte('timestamp', end_ts).execute()
             return True
-        except Exception as e:
-            print(f"Error deleting attendance session: {e}")
-            return False
+        except Exception:
+            try:
+                # Direct prefix fallback if text column
+                supabase.table('attendance_logs').delete().eq('class_id', class_id).like('timestamp', f"{ts_key}%").execute()
+                return True
+            except Exception as e:
+                print(f"Error deleting attendance session: {e}")
+                return False
 
 def update_student_details(student_id, name=None, roll_no=None, class_id=None):
     """

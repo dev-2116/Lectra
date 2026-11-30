@@ -107,6 +107,48 @@ def style_dashboard_layout():
             transition: all 0.15s ease-in-out !important;
         }
 
+        /* Sidebar Active Button Override */
+        section[data-testid="stSidebar"] button[data-testid="baseButton-primary"],
+        section[data-testid="stSidebar"] button[kind="primary"] {
+            background: #EFF6FF !important;
+            color: #2563EB !important;
+            border: 1px solid #DBEAFE !important;
+            box-shadow: none !important;
+            font-weight: 700 !important;
+            justify-content: flex-start !important;
+        }
+
+        section[data-testid="stSidebar"] button[data-testid="baseButton-primary"] p,
+        section[data-testid="stSidebar"] button[kind="primary"] p {
+            color: #2563EB !important;
+            font-weight: 700 !important;
+        }
+
+        /* Sidebar Inactive Button Override */
+        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"],
+        section[data-testid="stSidebar"] button[kind="secondary"] {
+            background: transparent !important;
+            color: #475569 !important;
+            border: none !important;
+            box-shadow: none !important;
+            font-weight: 500 !important;
+            justify-content: flex-start !important;
+        }
+
+        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"] p,
+        section[data-testid="stSidebar"] button[kind="secondary"] p {
+            color: #475569 !important;
+            font-weight: 500 !important;
+        }
+
+        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover {
+            background: #F8FAFC !important;
+        }
+
+        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover p {
+            color: #0F172A !important;
+        }
+
         /* Headings & Text */
         h1, h2, h3, h4 {
             font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
@@ -220,6 +262,62 @@ def style_dashboard_layout():
         .pill-purple {
             background-color: #F5F3FF;
             color: #7C3AED;
+        }
+
+        /* History Table Pill Buttons */
+        div[data-testid="stHorizontalBlock"] button[key*="btn_view_"],
+        div[data-testid="stHorizontalBlock"] button[key*="btn_view_"] p {
+            background: #EFF6FF !important;
+            color: #2563EB !important;
+            border: 1px solid #BFDBFE !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 0.82rem !important;
+            min-height: 34px !important;
+            padding: 2px 10px !important;
+        }
+
+        div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"],
+        div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"] p {
+            background: #ECFDF5 !important;
+            color: #059669 !important;
+            border: 1px solid #A7F3D0 !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 0.82rem !important;
+            min-height: 34px !important;
+            padding: 2px 10px !important;
+        }
+
+        div[data-testid="stHorizontalBlock"] button[key*="del_sess_"],
+        div[data-testid="stHorizontalBlock"] button[key*="del_sess_"] p {
+            background: #FEF2F2 !important;
+            color: #DC2626 !important;
+            border: 1px solid #FECACA !important;
+            border-radius: 8px !important;
+            font-weight: 600 !important;
+            font-size: 0.82rem !important;
+            min-height: 34px !important;
+            padding: 2px 10px !important;
+        }
+
+        /* Interactive Action Row */
+        .qa-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 14px;
+            background: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 12px;
+            margin-bottom: 10px;
+            transition: all 0.18s ease;
+            cursor: pointer;
+        }
+        .qa-row:hover {
+            border-color: #CBD5E1;
+            background: #F8FAFC;
+            transform: translateX(2px);
         }
 
         </style>
