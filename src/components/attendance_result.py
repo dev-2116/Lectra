@@ -18,10 +18,7 @@ def show_attendance_results(df, logs):
     present_count = len(formatted_df[formatted_df['Mark'] == 'P']) if not formatted_df.empty else 0
     absent_count = total_students - present_count
 
-    lunch_count = len(formatted_df[formatted_df['Meal'].astype(str).str.contains('🖐🏻')]) if not formatted_df.empty and 'Meal' in formatted_df.columns else 0
-    snacks_count = len(formatted_df[formatted_df['Meal'].astype(str).str.contains('✊🏻')]) if not formatted_df.empty and 'Meal' in formatted_df.columns else 0
-
-    st.info(f"📊 **Attendance**: Total: {total_students} | Present (P): {present_count} | Absent (A): {absent_count}\n\n🍱 **Meal Choices**: 🖐🏻 Lunch: {lunch_count} | ✊🏻 Snacks: {snacks_count}")
+    st.info(f"📊 **Attendance**: Total: {total_students} | Present (P): {present_count} | Absent (A): {absent_count}")
 
     # Generate Excel sheet bytes
     excel_data = generate_excel_bytes(formatted_df, sheet_name="Attendance_Sheet")
@@ -34,7 +31,6 @@ def show_attendance_results(df, logs):
             st.session_state.attendance_results = None
             st.session_state.attendance_images = []
             st.session_state.pop('face_attendance_results', None)
-            st.session_state.pop('voice_attendance_results', None)
             st.rerun()
 
     with col2:
@@ -55,7 +51,6 @@ def show_attendance_results(df, logs):
                 st.session_state.attendance_images = []
                 st.session_state.attendance_results = None
                 st.session_state.pop('face_attendance_results', None)
-                st.session_state.pop('voice_attendance_results', None)
                 st.rerun()
             except Exception as e:
                 st.error(f'Sync failed: {e}')

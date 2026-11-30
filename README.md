@@ -5,7 +5,7 @@
 <h1 align="center">Lectra — AI-Powered Attendance System</h1>
 
 <p align="center">
-  <strong>Lectra (Lecture + Technology)</strong> — Take attendance in seconds using Face Recognition & Voice Recognition powered by AI.
+  <strong>Lectra (Lecture + Technology)</strong> — Take attendance in seconds using Face Recognition powered by AI.
 </p>
 
 <p align="center">
@@ -28,10 +28,9 @@
 
 ## 🎯 What is Lectra?
 
-Lectra (**Lecture + Technology**) is an **AI-powered attendance management system** built for teachers and students. Instead of manual roll calls, teachers can simply **upload a class photo** or **record audio** — and Lectra's AI will automatically identify who's present.
+Lectra (**Lecture + Technology**) is an **AI-powered attendance management system** built for teachers and students. Instead of manual roll calls, teachers can simply **upload a class photo** — and Lectra's AI will automatically identify who's present.
 
 - 📸 **Snap a photo** → AI detects faces → Attendance marked
-- 🎤 **Record audio** → AI recognizes voices → Attendance marked
 - 🔗 **Share a QR code** → Students join your class instantly
 
 ---
@@ -41,22 +40,12 @@ Lectra (**Lecture + Technology**) is an **AI-powered attendance management syste
 ### 👨‍🏫 Teacher Portal
 | Feature | Description |
 |---------|-------------|
-| **Face-Based Attendance** | Upload or capture class photos — AI identifies enrolled students using face recognition |
-| **Hand Gesture Meal Detection** | Detects student raised hand gestures for school meal tracking (🖐🏻 Lunch, ✊🏻 Snacks, 🖐🏻✊🏻 Both) |
-| **Voice-Based Attendance** | Record classroom audio — AI identifies students by their voice signatures |
-| **Class Management** | Create classes with unique class codes, track enrolled students and session counts |
-| **QR Code Sharing** | Generate QR codes & shareable links for students to join classes instantly |
-| **Attendance Records** | View full attendance history with present/total stats per session |
-| **Multi-Photo Support** | Add multiple photos for better accuracy before running analysis |
-
-### 👩‍🎓 Student Portal
-| Feature | Description |
-|---------|-------------|
-| **Face ID Login** | Login using your face — no passwords needed |
-| **Quick Registration** | New students register with just a selfie + name + optional voice sample |
-| **Class Enrollment** | Join classes via class code, QR scan, or shareable link |
-| **Attendance Tracking** | View personal attendance stats per class |
-| **Auto-Enroll via Link** | Click a shared link → automatically enrolled in the class |
+| **Dedicated Auth** | Clean, secure teacher sign-in and account registration |
+| **Class Management** | Create and organize classes with unique class codes |
+| **In-Class Student Registration** | Register students directly inside each class with student name, class-unique roll number, and clear face photo |
+| **Face-Based Attendance** | Upload or capture class group photos — AI scopes identification strictly to enrolled students in the class |
+| **Excel Export (.xlsx)** | Download clean, formatted attendance sheets with Roll Number, Name, Mark (P/A), and Status |
+| **Attendance History** | View full session records with real-time statistics |
 
 ---
 
@@ -66,11 +55,9 @@ Lectra (**Lecture + Technology**) is an **AI-powered attendance management syste
 |-------|-----------|
 | **Frontend** | [Streamlit](https://streamlit.io) — Python-based interactive web UI |
 | **Database** | [Supabase](https://supabase.com) — PostgreSQL with real-time APIs |
-| **Face Recognition** | [dlib](http://dlib.net/) + SVM Classifier — detect & identify faces |
-| **Voice Recognition** | [Resemblyzer](https://github.com/resemble-ai/Resemblyzer) — speaker verification via voice embeddings |
-| **Audio Processing** | [Librosa](https://librosa.org/) — audio segmentation & preprocessing |
-| **QR Generation** | [Segno](https://segno.readthedocs.io/) — generate class join QR codes |
+| **Face Recognition** | [dlib](http://dlib.net/) + SVM Classifier + Euclidean Distance (multi-scale upsampling) |
 | **Auth** | [bcrypt](https://github.com/pyca/bcrypt) — secure password hashing for teachers |
+| **Data Export** | [OpenPyXL](https://openpyxl.readthedocs.io/) — styled Excel (.xlsx) attendance reports |
 
 ---
 
@@ -78,15 +65,14 @@ Lectra (**Lecture + Technology**) is an **AI-powered attendance management syste
 
 ```
 lectra/
-├── app.py                          # Entry point — routing & page config
+├── app.py                          # Dedicated Teacher Portal entry point
 ├── requirements.txt                # Python dependencies
 ├── .gitignore
 │
 ├── src/
 │   ├── screens/                    # Page-level screens
-│   │   ├── home_screen.py          # Landing page (Student/Teacher selector)
-│   │   ├── teacher.py              # Teacher login, dashboard, attendance
-│   │   └── student_screen.py       # Student Face ID login, dashboard
+│   │   ├── teacher.py              # Teacher auth, dashboard, student roster & attendance
+│   │   └── home_screen.py          # Portal redirection
 │   │
 │   ├── components/                 # Reusable UI components
 │   │   ├── header.py               # App header/logo
@@ -94,19 +80,15 @@ lectra/
 │   │   ├── class_card.py           # Class display card
 │   │   ├── attendance_result.py    # Attendance results table + confirm/discard
 │   │   ├── add_photos.py           # Photo upload/capture dialog
-│   │   ├── voice_attendance.py     # Voice attendance recording dialog
-│   │   ├── auto_enroll.py          # Auto-enrollment via shared link
 │   │   ├── dialogue_create_class.py
-│   │   ├── dialogue_enroll_class.py
 │   │   └── dialogue_share_class.py
 │   │
 │   ├── pipelines/                  # AI/ML pipelines
-│   │   ├── face_pipeline.py        # Face detection, embedding, SVM training
-│   │   └── voice_pipeline.py       # Voice embedding, speaker identification
+│   │   └── face_pipeline.py        # Multi-scale face detection, embedding & class-scoped SVM
 │   │
 │   ├── database/                   # Database layer
 │   │   ├── config.py               # Supabase client initialization
-│   │   └── db.py                   # All CRUD operations
+│   │   └── db.py                   # Enrolled student registration, roll number check & CRUD
 │   │
 │   └── ui/                         # Styling & layout
 │       └── base_layout.py          # Custom CSS themes & typography
@@ -138,11 +120,11 @@ CREATE TABLE teachers (
 CREATE TABLE students (
   student_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   name TEXT NOT NULL,
-  face_embedding JSONB,
-  voice_embedding JSONB
+  roll_no TEXT,
+  face_embedding JSONB
 );
 
--- Classes table (Teacher has class name & unique class code)
+-- Classes table
 CREATE TABLE classes (
   class_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   class_code TEXT UNIQUE NOT NULL,
@@ -150,11 +132,12 @@ CREATE TABLE classes (
   teacher_id BIGINT REFERENCES teachers(teacher_id)
 );
 
--- Student-Class enrollment
+-- Student-Class enrollment (with class-specific roll number)
 CREATE TABLE class_students (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   student_id BIGINT REFERENCES students(student_id),
   class_id BIGINT REFERENCES classes(class_id),
+  roll_no TEXT,
   UNIQUE(student_id, class_id)
 );
 
@@ -164,12 +147,28 @@ CREATE TABLE attendance_logs (
   student_id BIGINT REFERENCES students(student_id),
   class_id BIGINT REFERENCES classes(class_id),
   timestamp TIMESTAMPTZ,
-  is_present BOOLEAN DEFAULT FALSE,
-  meal TEXT DEFAULT '-'
+  is_present BOOLEAN DEFAULT FALSE
 );
 
--- 🔄 Optional Migration (if upgrading an existing database):
--- ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS meal TEXT DEFAULT '-';
+-- 🔄 Roll number migration for existing databases:
+ALTER TABLE class_students ADD COLUMN IF NOT EXISTS roll_no TEXT;
+ALTER TABLE students ADD COLUMN IF NOT EXISTS roll_no TEXT;
+```
+
+</details>
+  UNIQUE(student_id, class_id)
+);
+
+-- Attendance logs
+CREATE TABLE attendance_logs (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  student_id BIGINT REFERENCES students(student_id),
+  class_id BIGINT REFERENCES classes(class_id),
+  timestamp TIMESTAMPTZ,
+  is_present BOOLEAN DEFAULT FALSE
+);
+
+-- 🔄 Optional Migration (if upgrading an existing database from subjects):
 -- ALTER TABLE subjects RENAME TO classes;
 -- ALTER TABLE classes RENAME COLUMN subject_id TO class_id;
 -- ALTER TABLE classes RENAME COLUMN subject_code TO class_code;
@@ -226,25 +225,6 @@ The app will open at `http://localhost:8501` 🎉
 ```
 Upload Photo → Detect Faces (dlib) → Extract 128D Embeddings
     → SVM Classifier → Match with enrolled students → Mark attendance
-```
-
-### Hand Gesture Meal Recognition Flow
-```
-Detect Raised Hands (MediaPipe Gesture Recognizer)
-    → Classify Hand State: Open Palm (🖐🏻) or Closed Fist (✊🏻)
-    → Map Hand to Nearest Student Face
-    → Determine Meal:
-        • 1 Hand Open (Left or Right)               → 🖐🏻 (Lunch)
-        • 1 Hand Closed (Left or Right)             → ✊🏻 (Snacks)
-        • Both Hands Raised (One Open + One Closed) → 🖐🏻✊🏻 (Both Lunch & Snacks)
-        • No Hand Raised / Absent                   → - (None)
-    → Record in attendance log & export to Excel
-```
-
-### Voice Recognition Flow
-```
-Record Audio → Split into segments (Librosa) → Extract voice embeddings (Resemblyzer)
-    → Cosine similarity matching → Identify speakers → Mark attendance
 ```
 
 ### Student Login Flow

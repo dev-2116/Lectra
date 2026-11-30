@@ -44,7 +44,9 @@ def create_student(name, face_embedding=None, voice_embedding=None):
     if not supabase:
         return []
     try:
-        data = {'name': name, 'face_embedding': face_embedding, 'voice_embedding': voice_embedding}
+        data = {'name': name, 'face_embedding': face_embedding}
+        if voice_embedding is not None:
+            data['voice_embedding'] = voice_embedding
         response = (supabase.table('students').insert(data).execute())
         return response.data
     except Exception as e:
@@ -257,6 +259,155 @@ def sync_student_past_attendance(student_id):
     except Exception as e:
         print(f"Error syncing student past attendance: {e}")
 
+def check_roll_no_exists_in_class(class_id, roll_no):
+    """Checks if a roll number is already taken in the specified class."""
+    if not supabase or not roll_no:
+        return False
+    target = str(roll_no).strip().lower()
+    try:
+        res = (
+            supabase.table('class_students')
+            .select('id,roll_no,students(roll_no)')
+            .eq('class_id', class_id)
+            .execute()
+        )
+        for row in (res.data or []):
+            assigned = row.get('roll_no') or (row.get('students') or {}).get('roll_no')
+            if assigned and str(assigned).strip().lower() == target:
+                return True
+    except Exception:
+        pass
+
+    try:
+        res = (
+            supabase.table('subject_students')
+            .select('id,roll_no,students(roll_no)')
+            .eq('subject_id', class_id)
+            .execute()
+        )
+        for row in (res.data or []):
+            assigned = row.get('roll_no') or (row.get('students') or {}).get('roll_no')
+            if assigned and str(assigned).strip().lower() == target:
+                return True
+    except Exception:
+        pass
+    return False
+
+def register_student_in_class(class_id, name, roll_no, face_embedding):
+    """
+    Registers a new student with clear face embedding, name, and unique roll number inside a class.
+    Handles schema fallbacks seamlessly.
+    """
+    if not supabase:
+        raise ValueError("Supabase is not connected. Please set your credentials in .streamlit/secrets.toml.")
+
+    clean_name = str(name).strip()
+    clean_roll = str(roll_no).strip()
+
+    # 1. Validate uniqueness of roll number inside this class
+    if check_roll_no_exists_in_class(class_id, clean_roll):
+        return None, f"Roll number '{clean_roll}' is already assigned to a student in this class."
+
+    # 2. Insert into students table (tries with roll_no, falls back if table doesn't have the column)
+    student_data = None
+    try:
+        s_data = {'name': clean_name, 'roll_no': clean_roll, 'face_embedding': face_embedding}
+        res = supabase.table('students').insert(s_data).execute()
+        student_data = res.data[0] if res.data else None
+    except Exception:
+        try:
+            s_data = {'name': clean_name, 'face_embedding': face_embedding}
+            res = supabase.table('students').insert(s_data).execute()
+            student_data = res.data[0] if res.data else None
+        except Exception as e:
+            return None, f"Database error creating student: {e}"
+
+    if not student_data:
+        return None, "Failed to create student record in database."
+
+    student_id = student_data.get('student_id')
+
+    # 3. Enroll student into class with class-specific roll_no
+    enroll_success = False
+    # Variant A: class_students with roll_no
+    try:
+        cs_data = {'class_id': class_id, 'student_id': student_id, 'roll_no': clean_roll}
+        supabase.table('class_students').insert(cs_data).execute()
+        enroll_success = True
+    except Exception:
+        # Variant B: class_students without roll_no
+        try:
+            cs_data = {'class_id': class_id, 'student_id': student_id}
+            supabase.table('class_students').insert(cs_data).execute()
+            enroll_success = True
+        except Exception:
+            # Variant C: legacy subject_students with roll_no
+            try:
+                ss_data = {'subject_id': class_id, 'student_id': student_id, 'roll_no': clean_roll}
+                supabase.table('subject_students').insert(ss_data).execute()
+                enroll_success = True
+            except Exception:
+                # Variant D: legacy subject_students without roll_no
+                try:
+                    ss_data = {'subject_id': class_id, 'student_id': student_id}
+                    supabase.table('subject_students').insert(ss_data).execute()
+                    enroll_success = True
+                except Exception as e:
+                    return None, f"Failed to enroll student in class: {e}"
+
+    # 4. Backfill past attendance for this class as absent
+    try:
+        sync_student_past_attendance(student_id)
+    except Exception:
+        pass
+
+    return student_data, None
+
+def get_class_enrolled_students(class_id):
+    """
+    Fetches all enrolled students for a class, returning student_id, name, roll_no, and face status.
+    """
+    if not supabase:
+        return []
+
+    data_rows = []
+    try:
+        res = supabase.table('class_students').select('*,students(*)').eq('class_id', class_id).execute()
+        data_rows = res.data or []
+    except Exception:
+        try:
+            res = supabase.table('subject_students').select('*,students(*)').eq('subject_id', class_id).execute()
+            data_rows = res.data or []
+        except Exception as e:
+            print(f"Error fetching enrolled students: {e}")
+            return []
+
+    results = []
+    for r in data_rows:
+        student = r.get('students') or {}
+        stu_id = student.get('student_id') or r.get('student_id')
+        name = student.get('name', 'Unknown')
+        roll_no = r.get('roll_no') or student.get('roll_no') or str(stu_id)
+        has_face = student.get('face_embedding') is not None
+
+        results.append({
+            'student_id': stu_id,
+            'name': name,
+            'roll_no': str(roll_no),
+            'has_face': has_face,
+            'enrollment_id': r.get('id')
+        })
+
+    def sort_key(s):
+        r_val = s['roll_no']
+        try:
+            return (0, int(r_val))
+        except (ValueError, TypeError):
+            return (1, str(r_val))
+
+    results.sort(key=sort_key)
+    return results
+
 def unenroll_student_from_class(student_id, class_id):
     if not supabase:
         return []
@@ -316,62 +467,36 @@ def get_student_attendance(student_id):
 def create_attendance(logs):
     """
     Inserts attendance logs, ensuring complete backward and forward compatibility
-    with any combination of class_id / subject_id and with or without the meal column.
+    with class_id and legacy subject_id schemas.
     """
     if not supabase or not logs:
         return []
 
     # Prepare exact column variants (mutually exclusive so extra columns never cause PGRST204)
-    logs_class_meal = []
-    logs_subject_meal = []
-    logs_class_no_meal = []
-    logs_subject_no_meal = []
+    logs_class = []
+    logs_subject = []
 
     for l in logs:
         cid = l.get('class_id') or l.get('subject_id')
         sid = l.get('student_id')
         ts = l.get('timestamp')
         present = bool(l.get('is_present', False))
-        meal = l.get('meal', '-')
 
-        logs_class_meal.append({
-            'student_id': sid,
-            'class_id': cid,
-            'timestamp': ts,
-            'is_present': present,
-            'meal': meal
-        })
-        logs_subject_meal.append({
-            'student_id': sid,
-            'subject_id': cid,
-            'timestamp': ts,
-            'is_present': present,
-            'meal': meal
-        })
-        logs_class_no_meal.append({
+        logs_class.append({
             'student_id': sid,
             'class_id': cid,
             'timestamp': ts,
             'is_present': present
         })
-        logs_subject_no_meal.append({
+        logs_subject.append({
             'student_id': sid,
             'subject_id': cid,
             'timestamp': ts,
             'is_present': present
         })
 
-    # Try variants in sequence:
-    # 1. Modern schema (class_id + meal)
-    # 2. Legacy schema with meal (subject_id + meal)
-    # 3. Modern schema without meal (class_id)
-    # 4. Legacy schema without meal (subject_id)
-    variants = [
-        logs_class_meal,
-        logs_subject_meal,
-        logs_class_no_meal,
-        logs_subject_no_meal
-    ]
+    # Try modern schema (class_id) first, then fallback to legacy schema (subject_id)
+    variants = [logs_class, logs_subject]
 
     last_error = None
     for variant in variants:

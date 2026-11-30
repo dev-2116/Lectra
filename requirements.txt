@@ -19,8 +19,3 @@ bcrypt
 segno
 pillow
 
-
-
-librosa
-resemblyzer
-mediapipe

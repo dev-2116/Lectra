@@ -4,7 +4,6 @@ import face_recognition_models
 from sklearn.svm import SVC
 import streamlit as st
 from src.database.db import get_all_students
-from src.pipelines.hand_pipeline import detect_raised_hands, assign_hands_to_students
 
 @st.cache_resource
 def load_dlib_models():
@@ -90,21 +89,21 @@ def train_classifier():
     get_trained_model.clear()  # Only clear classifier cache, not dlib models
     return bool(get_trained_model())
 
-def predict_attendance_and_meals(image_np):
+def predict_attendance(image_np, candidate_student_ids=None):
     """
-    Detects enrolled student faces AND their raised hand gestures (Lunch/Snacks/Both).
+    Detects enrolled student faces in the classroom photo.
+    Optionally scopes recognition to candidate_student_ids (students of the active class).
     Returns:
     - detected_students: dict of {student_id: True}
-    - student_meals: dict of {student_id: '🖐🏻' | '✊🏻' | '🖐🏻✊🏻' | '-'}
-    - face_count: int
+    - all_students: list of candidate student IDs
+    - face_count: total faces detected in photo
     """
     detected_students = {}
-    student_meals = {}
 
     if image_np is None:
-        return detected_students, student_meals, 0
+        return detected_students, [], 0
 
-    encodings, face_boxes = get_face_embeddings(image_np, return_boxes=True)
+    encodings = get_face_embeddings(image_np, return_boxes=False)
     model_data = get_trained_model()
 
     # If cache is missing or empty, refresh from database
@@ -113,14 +112,27 @@ def predict_attendance_and_meals(image_np):
         model_data = get_trained_model()
 
     if not model_data or model_data.get('x') is None or len(model_data['x']) == 0:
-        return detected_students, student_meals, len(encodings)
+        return detected_students, [], len(encodings)
 
     X_train = model_data['x']
     y_train = model_data['y']
-    student_locations = {}
+
+    # Filter to candidate students if specified
+    if candidate_student_ids is not None:
+        candidate_set = set(int(cid) for cid in candidate_student_ids)
+        filtered_X, filtered_y = [], []
+        for x_vec, y_id in zip(X_train, y_train):
+            if int(y_id) in candidate_set:
+                filtered_X.append(x_vec)
+                filtered_y.append(y_id)
+        if filtered_X:
+            X_train = np.array(filtered_X)
+            y_train = np.array(filtered_y)
+
+    all_students = sorted(list(set(y_train)))
 
     # Robust minimum Euclidean distance matching for real-world face recognition
-    for encoding, box in zip(encodings, face_boxes):
+    for encoding in encodings:
         best_student_id = None
         min_distance = float('inf')
 
@@ -133,20 +145,5 @@ def predict_attendance_and_meals(image_np):
         # Standard face recognition matching threshold for real-world webcams/photos (0.65)
         if best_student_id is not None and min_distance <= 0.65:
             detected_students[best_student_id] = True
-            student_locations[best_student_id] = box
 
-    # Detect raised hands and evaluate meals for detected present students
-    try:
-        detected_hands = detect_raised_hands(image_np)
-        student_meals = assign_hands_to_students(student_locations, detected_hands, image_np.shape)
-    except Exception as e:
-        print(f"Meal detection notice: {e}")
-        student_meals = {sid: '-' for sid in detected_students}
-
-    return detected_students, student_meals, len(encodings)
-
-def predict_attendance(image_np):
-    detected_students, _, count = predict_attendance_and_meals(image_np)
-    model_data = get_trained_model()
-    all_students = sorted(list(set(model_data['y']))) if model_data else []
-    return detected_students, all_students, count
+    return detected_students, all_students, len(encodings)

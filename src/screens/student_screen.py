@@ -8,7 +8,6 @@ from src.database.db import (
 )
 from src.ui.base_layout import *
 from src.components.header import header_dash
-from src.pipelines.voice_pipeline import get_voice_embedding
 from src.pipelines.face_pipeline import predict_attendance, get_face_embeddings, train_classifier
 from src.components.dialogue_enroll_subject import enroll_dialog
 import streamlit as st
@@ -172,7 +171,6 @@ def student_screen():
         st.subheader("New Student Registration")
         new_student_name = st.text_input("Enter your full name", placeholder="e.g. John Doe")
         new_student_photo = st.camera_input("Take a clear profile selfie for Face ID", key="student_register_cam")
-        new_student_voice = st.audio_input("Record voice sample saying 'I am present' (optional)")
 
         if st.button('Create Account', type='primary', width='stretch'):
             if not new_student_name.strip():
@@ -190,17 +188,9 @@ def student_screen():
                     return
 
                 face_emb = embeddings[0].tolist()
-                voice_emb = None
-                if new_student_voice is not None:
-                    try:
-                        voice_emb = get_voice_embedding(new_student_voice.read())
-                        if voice_emb is not None:
-                            voice_emb = voice_emb.tolist()
-                    except Exception as e:
-                        st.warning(f"Voice embedding generation notice: {e}")
 
                 try:
-                    create_student(new_student_name.strip(), face_emb, voice_emb)
+                    create_student(new_student_name.strip(), face_emb)
                     train_classifier()
                     st.success("Account created successfully! Switching to Face ID Login...")
                     st.session_state.student_auth_mode = 'login'
