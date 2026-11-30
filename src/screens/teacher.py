@@ -588,6 +588,23 @@ def teacher_attendance_records():
 
 # ================= LOGIN =================
 
+def register_teacher(username, name, password, confirm_password):
+    if not username or not name or not password or not confirm_password:
+        return False, "All fields are required"
+
+    if check_teacher_exists(username):
+        return False, "Username or email already exists"
+
+    if password != confirm_password:
+        return False, "Passwords do not match"
+
+    try:
+        create_teacher(username, name, password)
+        return True, "Teacher registered successfully"
+    except Exception as e:
+        return False, f"Unexpected error: {e}"
+
+
 def login_teacher(username, password):
 
     if not username or not password:
