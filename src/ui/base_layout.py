@@ -238,6 +238,15 @@ def style_dashboard_layout():
             border: 1px solid #E2E8F0;
         }
 
+        /* Native Streamlit Border Container as Clean White Card */
+        div[data-testid="stVerticalBlockBorderWrapper"] {
+            background-color: #FFFFFF !important;
+            border: 1px solid #E2E8F0 !important;
+            border-radius: 20px !important;
+            box-shadow: 0 10px 30px -5px rgba(0, 128, 255, 0.06), 0 4px 12px -3px rgba(124, 58, 237, 0.05) !important;
+            padding: 26px 24px !important;
+        }
+
         /* Badge Utilities */
         .pill-badge {
             display: inline-flex;

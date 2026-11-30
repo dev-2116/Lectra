@@ -10,7 +10,7 @@ def main():
     is_logged = bool(st.session_state.get('is_logged_in') and 'teacher_data' in st.session_state)
 
     st.set_page_config(
-        page_title="AttendAI — Smart Attendance for Teachers",
+        page_title="Lectra — Smart Attendance for Teachers",
         page_icon=page_icon,
         layout="wide",
         initial_sidebar_state="expanded" if is_logged else "collapsed",

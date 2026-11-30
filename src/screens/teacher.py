@@ -127,25 +127,20 @@ def _resolve_or_create_class_id(teacher_id, standard, division):
 # ================= SIDEBAR NAVIGATION =================
 
 def _render_sidebar():
+    logo_b64 = _get_logo_b64()
+    logo_src = f"data:image/png;base64,{logo_b64}" if logo_b64 else "logo.png"
+
     with st.sidebar:
-        # AttendAI Brand Header
+        # Lectra Brand Header with User Logo
         st.markdown(
-            """
+            f"""
             <div style="display: flex; align-items: center; gap: 12px; padding: 6px 4px 22px 4px;">
-                <div style="width: 44px; height: 44px; border-radius: 12px; background: #2563EB; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
-                        <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
-                        <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
-                        <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
-                        <circle cx="9" cy="10" r="1" fill="white"></circle>
-                        <circle cx="15" cy="10" r="1" fill="white"></circle>
-                        <path d="M8.5 14c1.2 1.3 5.8 1.3 7 0"></path>
-                    </svg>
+                <div style="background: #000000; padding: 6px 12px; border-radius: 14px; border: 1.5px solid rgba(124, 58, 237, 0.35); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0, 128, 255, 0.18);">
+                    <img src="{logo_src}" height="32px" style="object-fit: contain;">
                 </div>
                 <div>
-                    <div style="font-size: 1.25rem; font-weight: 800; color: #0F172A; font-family: 'Plus Jakarta Sans', sans-serif; letter-spacing: -0.3px;">AttendAI</div>
-                    <div style="font-size: 0.78rem; color: #64748B; font-weight: 500;">Teacher Portal</div>
+                    <div style="font-size: 1.3rem; font-weight: 800; background: linear-gradient(135deg, #0080FF 0%, #7C3AED 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-family: 'Outfit', sans-serif; letter-spacing: 0.5px;">LECTRA</div>
+                    <div style="font-size: 0.78rem; color: #64748B; font-weight: 600; font-family: 'Outfit', sans-serif;">Teacher Portal</div>
                 </div>
             </div>
             """,
@@ -447,7 +442,7 @@ def view_students():
             """
             <div>
                 <h1 style="font-size: 2.1rem; font-weight: 800; color: #0F172A; margin: 0; text-align: left;">Students</h1>
-                <p style="font-size: 0.92rem; color: #64748B; margin-top: 4px;">Register and manage students for AttendAI.</p>
+                <p style="font-size: 0.92rem; color: #64748B; margin-top: 4px;">Register and manage students for Lectra.</p>
             </div>
             """,
             unsafe_allow_html=True
@@ -478,7 +473,7 @@ def view_students():
                     </div>
                 </div>
                 <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{total_students}</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Registered in AttendAI</div>
+                <div style="font-size: 0.8rem; color: #64748B;">Registered in Lectra</div>
             </div>
             """,
             unsafe_allow_html=True
@@ -1090,25 +1085,20 @@ def teacher_auth_screen():
     style_base_layout()
     style_background_layout()
 
-    # Centered Header with Brand Logo
+    logo_b64 = _get_logo_b64()
+    logo_src = f"data:image/png;base64,{logo_b64}" if logo_b64 else "logo.png"
+
+    # Centered Header with Lectra Logo
     st.markdown(
-        """
-        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 25px; margin-bottom: 20px;">
-            <div style="width: 58px; height: 58px; border-radius: 16px; background: #2563EB; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 25px rgba(37, 99, 235, 0.35);">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
-                    <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
-                    <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
-                    <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
-                    <circle cx="9" cy="10" r="1.2" fill="white"></circle>
-                    <circle cx="15" cy="10" r="1.2" fill="white"></circle>
-                    <path d="M8.5 14c1.2 1.3 5.8 1.3 7 0"></path>
-                </svg>
+        f"""
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 25px; margin-bottom: 22px;">
+            <div style="background: #000000; padding: 12px 26px; border-radius: 20px; box-shadow: 0 10px 25px -5px rgba(0, 128, 255, 0.25), 0 8px 10px -6px rgba(124, 58, 237, 0.2); border: 1.5px solid rgba(124, 58, 237, 0.35); display: flex; align-items: center; justify-content: center;">
+                <img src="{logo_src}" height="65px" style="object-fit: contain;">
             </div>
-            <h1 style="text-align: center; margin-top: 14px; margin-bottom: 2px; font-size: 2.3rem; font-weight: 800; font-family: 'Plus Jakarta Sans', sans-serif;">
-                <span style="color: #0F172A;">Attend</span><span style="color: #2563EB;">AI</span>
+            <h1 style="text-align: center; margin-top: 14px; margin-bottom: 2px; font-size: 2.5rem; font-weight: 800; background: linear-gradient(135deg, #0080FF 0%, #7C3AED 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-family: 'Outfit', sans-serif; letter-spacing: 1px;">
+                LECTRA
             </h1>
-            <p style="text-align: center; color: #64748B; font-size: 1.0rem; font-weight: 500; margin-top: 2px; margin-bottom: 8px;">
+            <p style="text-align: center; color: #64748B; font-size: 1.0rem; font-weight: 600; margin-top: 2px; margin-bottom: 6px; font-family: 'Outfit', sans-serif;">
                 Smart attendance for teachers
             </p>
         </div>
@@ -1119,84 +1109,90 @@ def teacher_auth_screen():
     if 'teacher_auth_mode' not in st.session_state:
         st.session_state.teacher_auth_mode = 'login'
 
-    # White Card Form
-    if st.session_state.teacher_auth_mode == 'login':
-        st.markdown(
-            """
-            <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 24px; padding: 32px 30px 28px 30px; box-shadow: 0 10px 30px rgba(0, 128, 255, 0.05); max-width: 460px; margin: 0 auto 20px auto;">
-                <div style="font-size: 1.6rem; font-weight: 700; color: #0F172A; margin-bottom: 4px; font-family: 'Plus Jakarta Sans', sans-serif;">Welcome back</div>
-                <div style="font-size: 0.95rem; color: #64748B; margin-bottom: 20px;">Sign in to continue to your AttendAI dashboard.</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+    # Centered compact white card enclosing all inputs
+    col_l, col_center, col_r = st.columns([1, 1.25, 1])
 
-        login_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_login_user")
-        login_pass = st.text_input("Password", type="password", placeholder="Enter your password", key="t_login_pass")
+    with col_center:
+        with st.container(border=True):
+            if st.session_state.teacher_auth_mode == 'login':
+                st.markdown(
+                    """
+                    <div style="margin-bottom: 18px;">
+                        <div style="font-size: 1.6rem; font-weight: 800; color: #0F172A; font-family: 'Outfit', sans-serif; margin-bottom: 4px;">Welcome back</div>
+                        <div style="font-size: 0.95rem; color: #64748B; font-family: 'Outfit', sans-serif;">Sign in to continue to your Lectra dashboard.</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
 
-        if st.button("Sign in", type="primary", width="stretch", key="t_btn_signin"):
-            if not login_user.strip() or not login_pass:
-                st.error("Please enter both username/email and password.")
-            elif login_teacher(login_user.strip(), login_pass):
-                st.success("Signed in successfully! 🎉")
-                time.sleep(0.5)
-                st.rerun()
+                login_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_login_user")
+                login_pass = st.text_input("Password", type="password", placeholder="Enter your password", key="t_login_pass")
+
+                st.write("")
+                if st.button("Sign in", type="primary", width="stretch", key="t_btn_signin"):
+                    if not login_user.strip() or not login_pass:
+                        st.error("Please enter both username/email and password.")
+                    elif login_teacher(login_user.strip(), login_pass):
+                        st.success("Signed in successfully! 🎉")
+                        time.sleep(0.5)
+                        st.rerun()
+                    else:
+                        st.error("Invalid username or password.")
+
+                st.write("")
+                col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
+                with col_msg:
+                    st.caption("Don't have an account?")
+                with col_act:
+                    if st.button("Create account", type="tertiary", width="stretch", key="t_btn_to_reg"):
+                        st.session_state.teacher_auth_mode = 'register'
+                        st.rerun()
+
             else:
-                st.error("Invalid username or password.")
+                st.markdown(
+                    """
+                    <div style="margin-bottom: 18px;">
+                        <div style="font-size: 1.6rem; font-weight: 800; color: #0F172A; font-family: 'Outfit', sans-serif; margin-bottom: 4px;">Create an account</div>
+                        <div style="font-size: 0.95rem; color: #64748B; font-family: 'Outfit', sans-serif;">Sign up to start taking smart attendance with Lectra.</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
 
-        st.write("")
-        col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
-        with col_msg:
-            st.caption("Don't have an account?")
-        with col_act:
-            if st.button("Create account", type="tertiary", width="stretch", key="t_btn_to_reg"):
-                st.session_state.teacher_auth_mode = 'register'
-                st.rerun()
+                reg_name = st.text_input("Full Name", placeholder="e.g. Prof. John Doe", key="t_reg_name")
+                reg_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_reg_user")
+                reg_pass = st.text_input("Password", type="password", placeholder="Enter password", key="t_reg_pass")
+                reg_conf = st.text_input("Confirm Password", type="password", placeholder="Confirm password", key="t_reg_conf")
 
-    else:
-        st.markdown(
-            """
-            <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 24px; padding: 32px 30px 28px 30px; box-shadow: 0 10px 30px rgba(0, 128, 255, 0.05); max-width: 460px; margin: 0 auto 20px auto;">
-                <div style="font-size: 1.6rem; font-weight: 700; color: #0F172A; margin-bottom: 4px; font-family: 'Plus Jakarta Sans', sans-serif;">Create an account</div>
-                <div style="font-size: 0.95rem; color: #64748B; margin-bottom: 20px;">Sign up to start taking smart attendance with AttendAI.</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+                st.write("")
+                if st.button("Create account", type="primary", width="stretch", key="t_btn_signup"):
+                    success, message = register_teacher(
+                        reg_user.strip(),
+                        reg_name.strip(),
+                        reg_pass,
+                        reg_conf
+                    )
+                    if success:
+                        st.success(message)
+                        login_teacher(reg_user.strip(), reg_pass)
+                        time.sleep(0.8)
+                        st.rerun()
+                    else:
+                        st.error(message)
 
-        reg_name = st.text_input("Full Name", placeholder="e.g. Prof. John Doe", key="t_reg_name")
-        reg_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_reg_user")
-        reg_pass = st.text_input("Password", type="password", placeholder="Enter password", key="t_reg_pass")
-        reg_conf = st.text_input("Confirm Password", type="password", placeholder="Confirm password", key="t_reg_conf")
-
-        if st.button("Create account", type="primary", width="stretch", key="t_btn_signup"):
-            success, message = register_teacher(
-                reg_user.strip(),
-                reg_name.strip(),
-                reg_pass,
-                reg_conf
-            )
-            if success:
-                st.success(message)
-                login_teacher(reg_user.strip(), reg_pass)
-                time.sleep(0.8)
-                st.rerun()
-            else:
-                st.error(message)
-
-        st.write("")
-        col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
-        with col_msg:
-            st.caption("Already have an account?")
-        with col_act:
-            if st.button("Sign in", type="tertiary", width="stretch", key="t_btn_to_login"):
-                st.session_state.teacher_auth_mode = 'login'
-                st.rerun()
+                st.write("")
+                col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
+                with col_msg:
+                    st.caption("Already have an account?")
+                with col_act:
+                    if st.button("Sign in", type="tertiary", width="stretch", key="t_btn_to_login"):
+                        st.session_state.teacher_auth_mode = 'login'
+                        st.rerun()
 
     st.markdown(
         """
-        <div style="text-align: center; font-size: 0.85rem; color: #94A3B8; margin-top: 30px; margin-bottom: 20px;">
-            AttendAI &bull; Teacher Portal
+        <div style="text-align: center; font-size: 0.85rem; color: #94A3B8; margin-top: 30px; margin-bottom: 20px; font-family: 'Outfit', sans-serif;">
+            Lectra &bull; Teacher Portal
         </div>
         """,
         unsafe_allow_html=True
