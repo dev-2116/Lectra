@@ -1,11 +1,18 @@
-import streamlit as st
-import numpy as np
-import pandas as pd
-from PIL import Image, ImageOps
-import io
+"""
+Lectra Teacher Portal — all screens.
+
+Pages: Dashboard, Students, Take Attendance (multi-photo AI recognition with
+manual verification queue), Reports & History. Auth screen included.
+"""
+
 import time
 import uuid
 from datetime import datetime
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+from PIL import Image, ImageOps
 
 from src.database.db import (
     check_teacher_exists,
@@ -22,12 +29,39 @@ from src.database.db import (
     get_all_students_for_teacher,
     get_attendance_sessions_for_teacher,
     delete_attendance_session,
-    update_student_details
+    update_student_details,
+    update_student_face_embeddings,
 )
-from src.ui.base_layout import style_dashboard_layout, style_base_layout, style_background_layout
-from src.components.header import _get_logo_b64
-from src.pipelines.face_pipeline import predict_attendance, get_face_embeddings, train_classifier
-from src.utils.excel_export import format_attendance_for_export, generate_excel_bytes
+from src.ui.base_layout import (
+    style_dashboard_layout,
+    style_base_layout,
+    style_background_layout,
+    page_header,
+    stat_card,
+    pill,
+    avatar_html,
+    empty_state,
+    table_header,
+    row_divider,
+    TEXT,
+    TEXT_BODY,
+    TEXT_MUTED,
+    PRIMARY,
+    PRIMARY_SOFT,
+    PRIMARY_BORDER,
+)
+from src.components.header import _get_logo_b64, header_home
+from src.pipelines.face_pipeline import (
+    run_session_analysis,
+    extract_enrollment_embeddings,
+    build_embedding_payload,
+    CONFIDENT_SIMILARITY,
+    REVIEW_SIMILARITY,
+)
+from src.utils.excel_export import generate_excel_bytes
+
+MAX_PHOTOS = 5
+RECOMMENDED_PHOTOS = 3
 
 
 # ================= INITIALIZATION & NAVIGATION =================
@@ -49,37 +83,35 @@ def teacher_screen():
     elif active_tab == 'attendance':
         view_attendance()
     elif active_tab == 'history':
-        view_attendance_history()
+        view_history()
 
 
 def _init_session_state():
-    if 'active_nav' not in st.session_state:
-        st.session_state.active_nav = 'dashboard'
-    if 'selected_standard' not in st.session_state:
-        st.session_state.selected_standard = 'Class 10'
-    if 'selected_division' not in st.session_state:
-        st.session_state.selected_division = 'Division A'
-    if 'attendance_images' not in st.session_state:
-        st.session_state.attendance_images = []
-    if 'attendance_results' not in st.session_state:
-        st.session_state.attendance_results = None
-    if 'show_add_student_dialog' not in st.session_state:
-        st.session_state.show_add_student_dialog = False
-    if 'student_search_query' not in st.session_state:
-        st.session_state.student_search_query = ''
+    defaults = {
+        'active_nav': 'dashboard',
+        'selected_standard': 'Class 10',
+        'selected_division': 'Division A',
+        'att_session': None,
+        'att_decisions': {},
+        'att_editor_version': 0,
+        'att_decision_snapshot': None,
+        'show_add_student_dialog': False,
+        'confirm_delete': None,
+    }
+    for key, val in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = val
 
 
 def _get_teacher_standards_and_divisions(teacher_id):
     classes = get_teacher_classes(teacher_id)
-    standards_set = set()
-    divisions_set = set()
+    standards_set, divisions_set = set(), set()
 
     for c in classes:
         std, div = parse_class_and_division(c.get('name', ''))
         standards_set.add(std)
         divisions_set.add(div)
 
-    # Defaults if teacher is new
     if not standards_set:
         standards_set = {'Class 10', 'Class 9', 'Class 8', 'Class 7'}
     if not divisions_set:
@@ -91,9 +123,11 @@ def _get_teacher_standards_and_divisions(teacher_id):
         except Exception:
             return 999
 
-    sorted_standards = sorted(list(standards_set), key=std_sort, reverse=True)
-    sorted_divisions = sorted(list(divisions_set))
-    return sorted_standards, sorted_divisions, classes
+    return (
+        sorted(list(standards_set), key=std_sort, reverse=True),
+        sorted(list(divisions_set)),
+        classes,
+    )
 
 
 def _resolve_or_create_class_id(teacher_id, standard, division):
@@ -106,7 +140,6 @@ def _resolve_or_create_class_id(teacher_id, standard, division):
         if c_std.strip().lower() == std_clean and c_div.strip().lower() == div_clean:
             return c.get('class_id') or c.get('subject_id')
 
-    # If class does not exist for this teacher, auto-create it
     clean_std_name = str(standard).strip()
     clean_div_name = str(division).strip()
     div_let = get_division_letter(clean_div_name)
@@ -124,300 +157,229 @@ def _resolve_or_create_class_id(teacher_id, standard, division):
     return classes[0].get('class_id') if classes else None
 
 
-# ================= SIDEBAR NAVIGATION =================
+# ================= SIDEBAR =================
 
 def _render_sidebar():
     logo_b64 = _get_logo_b64()
     logo_src = f"data:image/png;base64,{logo_b64}" if logo_b64 else "logo.png"
+    teacher = st.session_state.get('teacher_data', {})
 
     with st.sidebar:
-        # Lectra Brand Header with User Logo
-        st.markdown(
+        st.html(
             f"""
-            <div style="display: flex; align-items: center; gap: 12px; padding: 6px 4px 22px 4px;">
-                <div style="background: #000000; padding: 6px 12px; border-radius: 14px; border: 1.5px solid rgba(124, 58, 237, 0.35); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0, 128, 255, 0.18);">
-                    <img src="{logo_src}" height="32px" style="object-fit: contain;">
+            <div style="display:flex; align-items:center; gap:12px; padding:4px 2px 18px 2px;">
+                <div style="background:#020618; padding:7px 12px; border-radius:13px;
+                            border:1px solid rgba(21,93,252,.35); display:flex;
+                            align-items:center; justify-content:center;">
+                    <img src="{logo_src}" height="30px" style="object-fit:contain;">
                 </div>
                 <div>
-                    <div style="font-size: 1.3rem; font-weight: 800; background: linear-gradient(135deg, #0080FF 0%, #7C3AED 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-family: 'Outfit', sans-serif; letter-spacing: 0.5px;">LECTRA</div>
-                    <div style="font-size: 0.78rem; color: #64748B; font-weight: 600; font-family: 'Outfit', sans-serif;">Teacher Portal</div>
+                    <div style="font-size:1.25rem; font-weight:800; color:{PRIMARY}; letter-spacing:.5px;">LECTRA</div>
+                    <div style="font-size:.76rem; color:{TEXT_MUTED}; font-weight:600;">Smart Attendance</div>
                 </div>
             </div>
-            """,
-            unsafe_allow_html=True
+            """
         )
 
         curr = st.session_state.active_nav
+        nav_items = [
+            ("Dashboard", "dashboard", "📊"),
+            ("Students", "students", "👥"),
+            ("Take Attendance", "attendance", "📸"),
+            ("Reports & History", "history", "🕒"),
+        ]
+        for label, key, icon in nav_items:
+            if st.button(f"{icon}  {label}", key=f"nav_{key}",
+                         type="primary" if curr == key else "secondary", width="stretch"):
+                st.session_state.active_nav = key
+                st.rerun()
 
-        # Navigation Menu Buttons
-        if st.button("⊞  Dashboard", key="nav_dash", type="primary" if curr == "dashboard" else "secondary", width="stretch"):
-            st.session_state.active_nav = "dashboard"
-            st.rerun()
+        st.divider()
 
-        if st.button("👥  Students", key="nav_stu", type="primary" if curr == "students" else "secondary", width="stretch"):
-            st.session_state.active_nav = "students"
-            st.rerun()
-
-        if st.button("📋  Attendance", key="nav_att", type="primary" if curr == "attendance" else "secondary", width="stretch"):
-            st.session_state.active_nav = "attendance"
-            st.rerun()
-
-        if st.button("🕒  Attendance History", key="nav_hist", type="primary" if curr == "history" else "secondary", width="stretch"):
-            st.session_state.active_nav = "history"
-            st.rerun()
-
-        st.write("")
-        st.write("")
-        st.write("")
-
-        # Bottom Actions
-        if st.button("⚙️  School Settings", key="nav_settings", type="secondary", width="stretch"):
+        if st.button("⚙️  Settings", key="nav_settings", width="stretch"):
             school_settings_dialog()
-
-        if st.button("🚪  Logout", key="nav_logout", type="secondary", width="stretch"):
+        if st.button("🚪  Logout", key="nav_logout", width="stretch"):
             st.session_state.is_logged_in = False
             st.session_state.pop('teacher_data', None)
             st.session_state.pop('active_nav', None)
+            st.toast("Signed out", icon="👋")
             st.rerun()
 
+        st.divider()
+        st.html(
+            f"""
+            <div style="display:flex; align-items:center; gap:10px;">
+                {avatar_html(teacher.get('name', 'Teacher'), 34)}
+                <div>
+                    <div style="font-size:.85rem; font-weight:700; color:{TEXT};">{teacher.get('name', 'Teacher')}</div>
+                    <div style="font-size:.72rem; color:{TEXT_MUTED};">{teacher.get('username', '')}</div>
+                </div>
+            </div>
+            """
+        )
 
-# ================= SCREEN 1: DASHBOARD =================
+
+# ================= PAGE 1: DASHBOARD =================
+
+def _class_daily_stats(class_id, all_sessions):
+    """Latest session stats + recent sessions for the selected class."""
+    today_prefix = datetime.now().strftime("%Y-%m-%d")
+    class_sessions = [s for s in all_sessions if s['class_id'] == class_id]
+    today_sessions = [s for s in class_sessions if s['timestamp_raw'].startswith(today_prefix)]
+
+    if today_sessions:
+        latest = today_sessions[0]
+        present = latest['present_count']
+        total = latest['total_count']
+        rate = round(present / total * 100) if total else 0
+    else:
+        present, total, rate = 0, 0, 0
+
+    return present, total, rate, class_sessions
+
 
 def view_dashboard():
     teacher = st.session_state.teacher_data
     teacher_id = teacher.get('teacher_id')
 
-    # Greeting based on local time
     hour = datetime.now().hour
-    if hour < 12:
-        greeting_time = "Good Morning"
-    elif hour < 17:
-        greeting_time = "Good Afternoon"
-    else:
-        greeting_time = "Good Evening"
+    greeting_time = "Good Morning" if hour < 12 else ("Good Afternoon" if hour < 17 else "Good Evening")
 
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
-    # Top Header & Controls Row
-    col_head, col_ctrl = st.columns([1.6, 2.4], vertical_alignment="center")
-
+    col_head, col_ctrl = st.columns([1.5, 1.6], vertical_alignment="center")
     with col_head:
-        st.markdown(
+        st.html(
             f"""
-            <div style="margin-bottom: 4px;">
-                <span style="font-size: 0.82rem; font-weight: 600; color: #64748B; letter-spacing: 0.3px;">Teacher Portal</span>
-                <h1 style="font-size: 2.1rem; font-weight: 800; color: #0F172A; margin: 2px 0; text-align: left;">{greeting_time}, Teacher 👋</h1>
-                <p style="font-size: 0.92rem; color: #64748B; margin: 0;">Here's what's happening with your classroom today.</p>
+            <div>
+                <span style="font-size:.8rem;font-weight:600;color:{TEXT_MUTED};letter-spacing:.3px;">Teacher Portal</span>
+                <h1 style="font-size:2rem;font-weight:800;color:{TEXT};margin:2px 0;">{greeting_time}, {teacher.get('name', 'Teacher')} 👋</h1>
+                <p style="font-size:.92rem;color:{TEXT_MUTED};margin:0;">Here's what's happening with your classroom today.</p>
             </div>
-            """,
-            unsafe_allow_html=True
+            """
         )
-
     with col_ctrl:
-        c_std, c_div, c_ref, c_date = st.columns([1.2, 1.2, 0.9, 1.2], vertical_alignment="center")
-
+        c_std, c_div, c_ref = st.columns([1.4, 1.4, 0.8], vertical_alignment="center")
         with c_std:
             std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
-            selected_std = st.selectbox("Standard / Class", options=standards, index=std_idx, label_visibility="collapsed", key="dash_std")
-            st.session_state.selected_standard = selected_std
-
+            st.session_state.selected_standard = st.selectbox(
+                "Standard / Class", options=standards, index=std_idx,
+                label_visibility="collapsed", key="dash_std")
         with c_div:
             div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
-            selected_div = st.selectbox("Division", options=divisions, index=div_idx, label_visibility="collapsed", key="dash_div")
-            st.session_state.selected_division = selected_div
-
+            st.session_state.selected_division = st.selectbox(
+                "Division", options=divisions, index=div_idx,
+                label_visibility="collapsed", key="dash_div")
         with c_ref:
             if st.button("🔄 Refresh", key="dash_btn_ref", width="stretch"):
                 st.rerun()
 
-        with c_date:
-            today_label = datetime.now().strftime("%d %b %Y")
-            st.markdown(
-                f"""
-                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 12px; text-align: center; font-size: 0.85rem; font-weight: 600; color: #475569; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
-                    📅 {today_label}
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-
     st.write("")
 
-    # Resolve active class ID & enrolled students
-    class_id = _resolve_or_create_class_id(teacher_id, st.session_state.selected_standard, st.session_state.selected_division)
+    class_id = _resolve_or_create_class_id(
+        teacher_id, st.session_state.selected_standard, st.session_state.selected_division)
     enrolled_students = get_class_enrolled_students(class_id) if class_id else []
     total_class_students = len(enrolled_students)
 
-    # Compute Today's Attendance stats for this classroom
-    today_prefix = datetime.now().strftime("%Y-%m-%d")
     all_sessions = get_attendance_sessions_for_teacher(teacher_id)
-    today_sessions = [s for s in all_sessions if s['class_id'] == class_id and s['timestamp_raw'].startswith(today_prefix)]
+    present_today, total_today, rate_today, class_sessions = _class_daily_stats(class_id, all_sessions)
 
-    if today_sessions:
-        latest_today = today_sessions[0]
-        present_today = latest_today['present_count']
-        absent_today = latest_today['total_count'] - present_today
-        rate_today = round((present_today / latest_today['total_count'] * 100)) if latest_today['total_count'] > 0 else 0
-    else:
-        present_today = 0
-        absent_today = 0
-        rate_today = 0
-
-    # SELECTED CLASSROOM BANNER
-    st.markdown(
+    # Selected classroom banner
+    st.html(
         f"""
-        <div style="background: #EFF6FF; border: 1px solid #DBEAFE; border-radius: 14px; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px;">
+        <div style="background:{PRIMARY_SOFT}; border:1px solid {PRIMARY_BORDER}; border-radius:16px;
+                    padding:16px 24px; display:flex; justify-content:space-between; align-items:center;">
             <div>
-                <div style="font-size: 0.75rem; font-weight: 700; color: #3B82F6; letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 4px;">SELECTED CLASSROOM</div>
-                <div style="font-size: 1.35rem; font-weight: 800; color: #1E3A8A; font-family: 'Plus Jakarta Sans', sans-serif;">
-                    {st.session_state.selected_standard} — {st.session_state.selected_division}
-                </div>
+                <div style="font-size:.72rem;font-weight:700;color:{PRIMARY};letter-spacing:.6px;text-transform:uppercase;">
+                    Selected Classroom</div>
+                <div style="font-size:1.3rem;font-weight:800;color:{TEXT};">
+                    {st.session_state.selected_standard} — {st.session_state.selected_division}</div>
             </div>
-            <div style="text-align: right;">
-                <div style="font-size: 0.78rem; font-weight: 600; color: #3B82F6;">Students</div>
-                <div style="font-size: 1.75rem; font-weight: 800; color: #1E3A8A; line-height: 1;">{total_class_students}</div>
+            <div style="text-align:right;">
+                <div style="font-size:.76rem;font-weight:600;color:{PRIMARY};">Students</div>
+                <div style="font-size:1.7rem;font-weight:800;color:{TEXT};line-height:1;">{total_class_students}</div>
             </div>
         </div>
-        """,
-        unsafe_allow_html=True
+        """
     )
+    st.write("")
 
-    # 4 OVERVIEW METRIC CARDS
-    c_m1, c_m2, c_m3, c_m4 = st.columns(4)
-
-    with c_m1:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px; height: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <div style="width: 40px; height: 40px; border-radius: 10px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
-                        👥
-                    </div>
-                    <span style="font-size: 0.75rem; color: #94A3B8; font-weight: 500;">Overview</span>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{total_class_students}</div>
-                <div style="font-size: 0.95rem; font-weight: 600; color: #1E293B; margin-bottom: 2px;">Total Students</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Registered students</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-    with c_m2:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px; height: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <div style="width: 40px; height: 40px; border-radius: 10px; background: #ECFDF5; color: #059669; display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
-                        🏃
-                    </div>
-                    <span style="font-size: 0.75rem; color: #94A3B8; font-weight: 500;">Overview</span>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{present_today}</div>
-                <div style="font-size: 0.95rem; font-weight: 600; color: #1E293B; margin-bottom: 2px;">Present Today</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Students present</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-    with c_m3:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px; height: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <div style="width: 40px; height: 40px; border-radius: 10px; background: #FEF2F2; color: #DC2626; display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
-                        👤
-                    </div>
-                    <span style="font-size: 0.75rem; color: #94A3B8; font-weight: 500;">Overview</span>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{absent_today}</div>
-                <div style="font-size: 0.95rem; font-weight: 600; color: #1E293B; margin-bottom: 2px;">Absent Today</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Students absent</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-    with c_m4:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px; height: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <div style="width: 40px; height: 40px; border-radius: 10px; background: #F5F3FF; color: #7C3AED; display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
-                        🎯
-                    </div>
-                    <span style="font-size: 0.75rem; color: #94A3B8; font-weight: 500;">Overview</span>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{rate_today}%</div>
-                <div style="font-size: 0.95rem; font-weight: 600; color: #1E293B; margin-bottom: 2px;">Attendance Rate</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Today's attendance</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+    # KPI cards
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        st.html(stat_card("👥", "Registered", total_class_students, "In this classroom", "blue"))
+    with k2:
+        st.html(stat_card("✅", "Present Today", present_today, f"{total_today} records", "green"))
+    with k3:
+        st.html(stat_card("👤", "Absent Today", max(total_today - present_today, 0), "Latest session", "red"))
+    with k4:
+        st.html(stat_card("🎯", "Attendance Rate", f"{rate_today}%", "Today's session", "violet"))
 
     st.write("")
 
-    # LOWER SECTION: AI Attendance & Quick Actions
-    col_ai, col_qa = st.columns([1.25, 1.0])
+    # Face enrollment readiness alert
+    problem_students = [s for s in enrolled_students if s.get('embedding_status') in ('legacy', 'missing', 'invalid')]
+    if problem_students:
+        legacy = [s for s in problem_students if s.get('embedding_status') == 'legacy']
+        missing = [s for s in problem_students if s.get('embedding_status') != 'legacy']
+        bits = []
+        if legacy:
+            bits.append(f"**{len(legacy)}** with old 128D face data that must be re-enrolled")
+        if missing:
+            bits.append(f"**{len(missing)}** without usable face photos")
+        st.warning(
+            "⚠️ Face enrollment incomplete: " + " and ".join(bits) +
+            ". These students cannot be auto-recognized. ",
+            icon="🧠",
+        )
+        if st.button("Open Students page to fix", key="dash_fix_faces", type="secondary"):
+            st.session_state.active_nav = "students"
+            st.rerun()
 
-    with col_ai:
+    # Attendance trend chart + quick actions
+    col_chart, col_qa = st.columns([1.5, 1.0])
+    with col_chart:
+        st.html(f"<h3 style='margin:0 0 4px 0;'>Attendance Trend — {st.session_state.selected_standard} {st.session_state.selected_division}</h3>")
+        st.caption("Rate per session (most recent 12)")
+        if class_sessions:
+            recent = sorted(class_sessions, key=lambda s: s['timestamp_raw'])[-12:]
+            trend = pd.DataFrame({
+                "Rate (%)": [round(s['present_count'] / s['total_count'] * 100, 1) if s['total_count'] else 0 for s in recent],
+            }, index=[f"{s['date_str']}\n{s['time_str']}" for s in recent])
+            st.bar_chart(trend, color=PRIMARY, height=280)
+        else:
+            empty_state("📈", "No sessions yet", "Take your first attendance to see the trend.")
+
+    with col_qa:
+        st.html("<h3 style='margin:0 0 4px 0;'>Quick Actions</h3>")
         with st.container(border=True):
-            st.markdown(
+            st.html(
+                f"""
+                <div style="width:42px;height:42px;border-radius:12px;background:{PRIMARY_SOFT};color:{PRIMARY};
+                            display:flex;align-items:center;justify-content:center;font-size:1.25rem;
+                            margin-bottom:10px;">📸</div>
+                <div style="font-size:1.05rem;font-weight:700;color:{TEXT};margin-bottom:6px;">AI Attendance</div>
+                <div style="font-size:.86rem;color:{TEXT_MUTED};line-height:1.5;margin-bottom:16px;">
+                    Upload 3–5 classroom photos. SCRFD + ArcFace recognize enrolled students
+                    automatically; uncertain matches go to manual review.</div>
                 """
-                <div style="width: 44px; height: 44px; border-radius: 12px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 14px;">
-                    📸
-                </div>
-                <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 8px;">AI Attendance</div>
-                <div style="font-size: 0.92rem; color: #64748B; line-height: 1.5; margin-bottom: 22px;">
-                    Upload a classroom photograph and let AI recognize registered students automatically.
-                </div>
-                """,
-                unsafe_allow_html=True
             )
             if st.button("Take Attendance  →", type="primary", key="dash_btn_take_att", width="stretch"):
                 st.session_state.active_nav = "attendance"
                 st.rerun()
-
-    with col_qa:
-        with st.container(border=True):
-            st.markdown(
-                """
-                <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Quick Actions</div>
-                <div style="font-size: 0.88rem; color: #64748B; margin-bottom: 18px;">Manage your classroom easily.</div>
-                """,
-                unsafe_allow_html=True
-            )
-            if st.button("➕  Add New Student  →", type="secondary", key="dash_btn_quick_add", width="stretch", help="Register student details and face photos"):
+            st.write("")
+            if st.button("➕  Add New Student", key="dash_btn_quick_add", width="stretch",
+                         help="Register student details and face photos"):
                 st.session_state.active_nav = "students"
                 st.session_state.show_add_student_dialog = True
                 st.rerun()
-
             st.write("")
-            if st.button("👁️  View Attendance  →", type="secondary", key="dash_btn_quick_view", width="stretch", help="Check previous attendance records"):
+            if st.button("🕒  View Reports", key="dash_btn_quick_view", width="stretch"):
                 st.session_state.active_nav = "history"
                 st.rerun()
 
 
-# ================= SCREEN 2: STUDENTS =================
-
-def _render_avatar(name):
-    clean = str(name).strip()
-    initials = "".join([part[0].upper() for part in clean.split()[:2]]) or "ST"
-    palette = [
-        ("#EFF6FF", "#2563EB"),
-        ("#ECFDF5", "#059669"),
-        ("#F5F3FF", "#7C3AED"),
-        ("#FFFBEB", "#D97706"),
-        ("#FDF2F8", "#DB2777")
-    ]
-    bg, fg = palette[abs(hash(clean)) % len(palette)]
-    return f"""
-    <div style="width: 38px; height: 38px; border-radius: 50%; background: {bg}; color: {fg}; font-weight: 700; font-size: 0.88rem; display: flex; align-items: center; justify-content: center; border: 1.5px solid {fg}30; flex-shrink: 0;">
-        {initials}
-    </div>
-    """
+# ================= PAGE 2: STUDENTS =================
 
 def view_students():
     teacher = st.session_state.teacher_data
@@ -427,497 +389,158 @@ def view_students():
         st.session_state.show_add_student_dialog = False
         add_student_dialog()
 
-    # Top Header
-    col_t1, col_t2 = st.columns([2.5, 1.2], vertical_alignment="center")
+    col_t1, col_t2 = st.columns([2.4, 1.1], vertical_alignment="center")
     with col_t1:
-        st.markdown(
-            """
-            <div>
-                <h1 style="font-size: 2.1rem; font-weight: 800; color: #0F172A; margin: 0; text-align: left;">Students</h1>
-                <p style="font-size: 0.92rem; color: #64748B; margin-top: 4px;">Register and manage students for Lectra.</p>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
+        page_header("Students", "Register students, manage roll numbers and face enrollment.")
     with col_t2:
         if st.button("➕ Add Student", type="primary", key="stu_btn_add_top", width="stretch"):
             add_student_dialog()
 
     st.write("")
 
-    # Fetch all students for this teacher
     all_students = get_all_students_for_teacher(teacher_id)
     total_students = len(all_students)
-    registered_faces = sum(1 for s in all_students if s['has_face'])
+    faces_ok = sum(1 for s in all_students if s.get('embedding_status') == 'ok')
+    needs_attention = sum(1 for s in all_students if s.get('embedding_status') in ('legacy', 'missing', 'invalid'))
     unique_classes = len(set(s['class_badge'] for s in all_students))
 
-    # 3 KPI Cards
-    k1, k2, k3 = st.columns(3)
+    k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span style="font-size: 0.9rem; font-weight: 600; color: #475569;">Total Students</span>
-                    <div style="width: 36px; height: 36px; border-radius: 10px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;">
-                        👥
-                    </div>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{total_students}</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Registered in Lectra</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
+        st.html(stat_card("👥", "Total", total_students, "Across all classes", "blue"))
     with k2:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span style="font-size: 0.9rem; font-weight: 600; color: #475569;">Registered Faces</span>
-                    <div style="width: 36px; height: 36px; border-radius: 10px; background: #ECFDF5; color: #059669; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;">
-                        👤
-                    </div>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{registered_faces}</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Photographs uploaded</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
+        st.html(stat_card("🧠", "Faces Ready", faces_ok, "512D ArcFace enrolled", "green"))
     with k3:
-        st.markdown(
-            f"""
-            <div class="attend-card" style="padding: 20px 22px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span style="font-size: 0.9rem; font-weight: 600; color: #475569;">Classes Represented</span>
-                    <div style="width: 36px; height: 36px; border-radius: 10px; background: #F5F3FF; color: #7C3AED; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;">
-                        🎓
-                    </div>
-                </div>
-                <div style="font-size: 2.1rem; font-weight: 800; color: #0F172A; line-height: 1.1; margin-bottom: 4px;">{unique_classes}</div>
-                <div style="font-size: 0.8rem; color: #64748B;">Unique class divisions</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+        st.html(stat_card("⚠️", "Needs Attention", needs_attention, "Re-enroll or add photo", "amber"))
+    with k4:
+        st.html(stat_card("🎓", "Classes", unique_classes, "Class divisions", "violet"))
 
     st.write("")
 
-    # Search Bar
     search_query = st.text_input(
         "Search students",
-        placeholder="🔍 Search by name, roll number or class...",
+        placeholder="🔍  Search by name, roll number or class…",
         label_visibility="collapsed",
-        key="stu_search_input"
+        key="stu_search_input",
     ).strip().lower()
 
     filtered_students = all_students
     if search_query:
         filtered_students = [
             s for s in all_students
-            if search_query in s['name'].lower() or search_query in str(s['roll_no']).lower() or search_query in s['class_badge'].lower()
+            if search_query in s['name'].lower()
+            or search_query in str(s['roll_no']).lower()
+            or search_query in s['class_badge'].lower()
         ]
 
     st.write("")
 
-    # Student Table Container
-    st.markdown(
-        """
-        <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
-            <div style="display: flex; align-items: center; padding: 12px 0 14px 0; border-bottom: 1px solid #F1F5F9; font-size: 0.82rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px;">
-                <div style="flex: 2.4;">Student</div>
-                <div style="flex: 1.1;">Roll Number</div>
-                <div style="flex: 1.1;">Class</div>
-                <div style="flex: 1.3;">Face Status</div>
-                <div style="flex: 0.9; text-align: right;">Actions</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    # Confirm-delete banner
+    pending = st.session_state.get('confirm_delete')
+    if pending:
+        st.error(
+            f"Remove **{pending['name']}** (Roll {pending['roll_no']}) from "
+            f"**{pending['class_badge']}**? Their attendance history stays in the database.",
+            icon="🗑️",
+        )
+        cdy1, cdy2, _ = st.columns([1, 1, 2])
+        with cdy1:
+            if st.button("Yes, remove", key="btn_confirm_del_yes", type="primary"):
+                unenroll_student_from_class(pending['student_id'], pending['class_id'])
+                st.session_state.confirm_delete = None
+                st.toast(f"Removed {pending['name']} from class", icon="🗑️")
+                st.rerun()
+        with cdy2:
+            if st.button("Cancel", key="btn_confirm_del_no"):
+                st.session_state.confirm_delete = None
+                st.rerun()
+        st.write("")
 
     if not filtered_students:
-        st.markdown(
-            """
-            <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 40px 20px; text-align: center; margin-top: 10px;">
-                <div style="font-size: 2rem; margin-bottom: 8px;">👥</div>
-                <div style="font-size: 1.1rem; font-weight: 700; color: #1E293B;">No students found</div>
-                <div style="font-size: 0.88rem; color: #64748B; margin-top: 4px;">Click <b>+ Add Student</b> above to register your first student with Face ID.</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+        empty_state("👥", "No students found",
+                    "Click <b>➕ Add Student</b> above to register your first student with Face ID.")
         return
 
-    # Render Rows
+    table_header(["Student", "Roll No", "Class", "Face Status", "Actions"], [2.4, 1.0, 1.0, 1.4, 0.9])
+
     for s in filtered_students:
-        avatar_html = _render_avatar(s['name'])
-        status_pill = (
-            '<span style="background: #ECFDF5; color: #059669; border-radius: 9999px; padding: 4px 12px; font-weight: 600; font-size: 0.8rem;">Registered</span>'
-            if s['has_face']
-            else '<span style="background: #FEF3C7; color: #D97706; border-radius: 9999px; padding: 4px 12px; font-weight: 600; font-size: 0.8rem;">Pending</span>'
-        )
+        emb_status = s.get('embedding_status', 'missing')
+        if emb_status == 'ok':
+            status_pill = pill("Registered", "green")
+        elif emb_status == 'legacy':
+            status_pill = pill("Re-enroll required", "red")
+        elif emb_status == 'invalid':
+            status_pill = pill("Invalid data", "red")
+        else:
+            status_pill = pill("No photo", "amber")
 
         with st.container():
-            col_s, col_r, col_c, col_st, col_act = st.columns([2.4, 1.1, 1.1, 1.3, 0.9], vertical_alignment="center")
-
+            col_s, col_r, col_c, col_st, col_act = st.columns([2.4, 1.0, 1.0, 1.4, 0.9], vertical_alignment="center")
             with col_s:
-                st.markdown(
+                st.html(
                     f"""
-                    <div style="display: flex; align-items: center; gap: 12px; padding: 6px 0;">
-                        {avatar_html}
+                    <div style="display:flex;align-items:center;gap:12px;padding:6px 0;">
+                        {avatar_html(s['name'])}
                         <div>
-                            <div style="font-weight: 700; color: #0F172A; font-size: 0.95rem;">{s['name']}</div>
-                            <div style="font-size: 0.8rem; color: #64748B;">{s['division']}</div>
+                            <div style="font-weight:700;color:{TEXT};font-size:.95rem;">{s['name']}</div>
+                            <div style="font-size:.78rem;color:{TEXT_MUTED};">{s['class_name']}</div>
                         </div>
                     </div>
-                    """,
-                    unsafe_allow_html=True
+                    """
                 )
-
             with col_r:
-                st.markdown(f"<span style='font-weight: 600; color: #334155; font-size: 0.92rem;'>{s['roll_no']}</span>", unsafe_allow_html=True)
-
+                st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.92rem;'>{s['roll_no']}</span>")
             with col_c:
-                st.markdown(f"<span style='font-weight: 600; color: #334155; font-size: 0.92rem;'>{s['class_badge']}</span>", unsafe_allow_html=True)
-
+                st.html(pill(s['class_badge'], "slate"))
             with col_st:
-                st.markdown(status_pill, unsafe_allow_html=True)
-
+                st.html(status_pill)
             with col_act:
                 ca1, ca2 = st.columns(2)
                 with ca1:
                     if st.button("✏️", key=f"btn_edit_{s['student_id']}_{s['class_id']}", help="Edit student"):
                         edit_student_dialog(s)
                 with ca2:
-                    if st.button("🗑️", key=f"btn_del_{s['student_id']}_{s['class_id']}", help="Delete student"):
-                        unenroll_student_from_class(s['student_id'], s['class_id'])
-                        train_classifier()
-                        st.toast(f"Removed {s['name']}", icon="🗑️")
+                    if st.button("🗑️", key=f"btn_del_{s['student_id']}_{s['class_id']}", help="Remove from class"):
+                        st.session_state.confirm_delete = s
                         st.rerun()
+            row_divider()
 
-            st.markdown("<hr style='margin: 0; border: none; border-top: 1px solid #F1F5F9;' />", unsafe_allow_html=True)
 
+# ================= STUDENT DIALOGS =================
 
-# ================= SCREEN 3: ATTENDANCE =================
-
-def view_attendance():
-    teacher = st.session_state.teacher_data
-    teacher_id = teacher.get('teacher_id')
-
-    st.markdown(
-        """
-        <div>
-            <h1 style="font-size: 2.1rem; font-weight: 800; color: #0F172A; margin: 0; text-align: left;">Attendance</h1>
-            <p style="font-size: 0.92rem; color: #64748B; margin-top: 4px;">Select the class and division, then upload a classroom photo.</p>
-        </div>
-        """,
-        unsafe_allow_html=True
+def _pick_student_images(prefix, allow_camera=True):
+    """Uploader/camera pair used by add & edit dialogs. Returns (list_of_PIL_images, labels)."""
+    images, labels = [], []
+    mode = st.radio(
+        "Face photos", ["Upload photos", "Use camera"] if allow_camera else ["Upload photos"],
+        horizontal=True, key=f"{prefix}_mode", label_visibility="collapsed",
     )
-
-    st.write("")
-
-    standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
-
-    # CARD 1: Class Details
-    with st.container(border=True):
-        st.markdown(
-            """
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
-                <div style="width: 38px; height: 38px; border-radius: 10px; background: #F5F3FF; color: #7C3AED; display: flex; align-items: center; justify-content: center; font-size: 1.2rem;">
-                    🎓
-                </div>
-                <div>
-                    <div style="font-size: 1.1rem; font-weight: 700; color: #0F172A;">Class Details</div>
-                    <div style="font-size: 0.85rem; color: #64748B;">Choose the classroom for this attendance session.</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
+    if mode == "Use camera":
+        cam = st.camera_input("Capture a clear, front-facing portrait", key=f"{prefix}_cam")
+        if cam:
+            images = [cam]
+            labels = ["Camera capture"]
+    else:
+        files = st.file_uploader(
+            f"Upload 1–{MAX_PHOTOS} clear face photos (3+ recommended — one per photo)",
+            type=['jpg', 'jpeg', 'png'],
+            accept_multiple_files=True,
+            key=f"{prefix}_files",
         )
+        if files:
+            images = files[:MAX_PHOTOS]
+            labels = [f.name for f in images]
+        if files and len(files) > MAX_PHOTOS:
+            st.warning(f"Only the first {MAX_PHOTOS} photos will be used.", icon="⚠️")
+    return images, labels
 
-        c_cd1, c_cd2 = st.columns(2)
-        with c_cd1:
-            std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
-            chosen_std = st.selectbox("Standard / Class", options=standards, index=std_idx, key="att_std_sel")
-            st.session_state.selected_standard = chosen_std
-
-        with c_cd2:
-            div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
-            chosen_div = st.selectbox("Division", options=divisions, index=div_idx, key="att_div_sel")
-            st.session_state.selected_division = chosen_div
-
-    class_id = _resolve_or_create_class_id(teacher_id, chosen_std, chosen_div)
-    enrolled_students = get_class_enrolled_students(class_id) if class_id else []
-
-    st.write("")
-
-    # CARD 2: Classroom Photo
-    with st.container(border=True):
-        st.markdown(
-            """
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
-                <div style="width: 38px; height: 38px; border-radius: 10px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.2rem;">
-                    📷
-                </div>
-                <div>
-                    <div style="font-size: 1.1rem; font-weight: 700; color: #0F172A;">Classroom Photo</div>
-                    <div style="font-size: 0.85rem; color: #64748B;">Upload a photo containing multiple students.</div>
-                </div>
-            </div>
-            <div style="border: 2px dashed #CBD5E1; border-radius: 14px; padding: 26px 20px 18px 20px; text-align: center; background: #F8FAFC; margin-bottom: 14px;">
-                <div style="width: 48px; height: 48px; border-radius: 50%; background: #EFF6FF; color: #2563EB; display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 8px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);">
-                    ↑
-                </div>
-                <div style="font-size: 1.1rem; font-weight: 700; color: #0F172A; margin-bottom: 3px;">Click to upload classroom photo</div>
-                <div style="font-size: 0.85rem; color: #64748B; font-weight: 500;">JPG, JPEG or PNG</div>
-                <div style="font-size: 0.78rem; color: #94A3B8;">Maximum 20 MB</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-        photo_mode = st.radio("Input Source", options=["Upload Image File", "Use Camera"], horizontal=True, label_visibility="collapsed")
-        uploaded_image = None
-
-        if photo_mode == "Upload Image File":
-            uploaded_image = st.file_uploader(
-                "Upload classroom photo",
-                type=['jpg', 'jpeg', 'png'],
-                label_visibility="collapsed",
-                key="att_file_upload"
-            )
-        else:
-            uploaded_image = st.camera_input("Capture classroom photo", key="att_cam_upload")
-
-        st.write("")
-        trigger_analysis = st.button("📷 Analyze Attendance", type="primary", key="btn_run_analysis", width="stretch")
-
-    if trigger_analysis:
-        if not uploaded_image:
-            st.error("Please upload or capture a classroom photo first.")
-            return
-
-        if not enrolled_students:
-            st.warning(f"No students enrolled in {chosen_std} — {chosen_div}. Please add students first.")
-            return
-
-        with st.spinner("Analyzing classroom photo with AI Face Recognition..."):
-            train_classifier()
-            candidate_ids = [s['student_id'] for s in enrolled_students]
-
-            img_pil = Image.open(uploaded_image)
-            corrected_img = ImageOps.exif_transpose(img_pil)
-            image_np = np.array(corrected_img.convert('RGB'))
-
-            detected_ids, _, num_detected = predict_attendance(image_np, candidate_student_ids=candidate_ids)
-
-            if num_detected == 0:
-                st.warning("⚠️ No faces were detected in the classroom photograph. Please make sure the photo is well-lit and students are facing the camera.")
-
-            attendance_results = []
-            attendance_logs = []
-            curr_ts = datetime.now().isoformat()
-
-            detected_keys = [str(k) for k in (detected_ids or {}).keys()]
-
-            for s in enrolled_students:
-                s_id = s['student_id']
-                is_pres = (s_id in (detected_ids or {})) or (str(s_id) in detected_keys)
-                status_str = "Present" if is_pres else "Absent"
-                mark_str = "P" if is_pres else "A"
-
-                attendance_results.append({
-                    'Roll No': s['roll_no'],
-                    'Student Name': s['name'],
-                    'Mark': mark_str,
-                    'Status': status_str,
-                    'Detection Source': 'Photo 1' if is_pres else '-'
-                })
-
-                attendance_logs.append({
-                    'student_id': s['student_id'],
-                    'class_id': class_id,
-                    'is_present': is_pres,
-                    'timestamp': curr_ts
-                })
-
-            st.session_state.attendance_results = attendance_results
-            st.session_state.attendance_logs = attendance_logs
-            st.success("Analysis complete! Review the attendance below.")
-
-    # DISPLAY REVIEW RESULTS IF AVAILABLE
-    if st.session_state.attendance_results:
-        st.write("")
-        st.markdown("<h2 style='font-size: 1.4rem; font-weight: 700; color: #0F172A;'>📋 Review Attendance</h2>", unsafe_allow_html=True)
-
-        res_df = pd.DataFrame(st.session_state.attendance_results)
-        present_count = sum(1 for r in st.session_state.attendance_results if r['Mark'] == 'P')
-        total_count = len(st.session_state.attendance_results)
-        absent_count = total_count - present_count
-
-        st.info(f"📊 **Attendance**: Total: {total_count} | Present (P): {present_count} | Absent (A): {absent_count}")
-
-        st.dataframe(res_df, width="stretch", hide_index=True)
-
-        excel_bytes = generate_excel_bytes(res_df, sheet_name="Attendance")
-        clean_class_name = f"{chosen_std}_{chosen_div}".replace(" ", "_")
-        time_str = datetime.now().strftime("%Y%m%d_%H%M")
-
-        c_act1, c_act2, c_act3 = st.columns([1.2, 1.2, 1.0])
-        with c_act1:
-            if st.button("✅ Confirm & Save", type="primary", key="btn_confirm_att", width="stretch"):
-                try:
-                    create_attendance(st.session_state.attendance_logs)
-                    st.success("Attendance saved successfully to database! 🎉")
-                    st.session_state.attendance_results = None
-                    st.session_state.attendance_logs = None
-                    time.sleep(1)
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Sync failed: {e}")
-
-        with c_act2:
-            st.download_button(
-                "📥 Download Excel (.xlsx)",
-                data=excel_bytes,
-                file_name=f"Attendance_{clean_class_name}_{time_str}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="btn_dl_excel",
-                width="stretch"
-            )
-
-        with c_act3:
-            if st.button("🗑️ Discard", type="secondary", key="btn_discard_att", width="stretch"):
-                st.session_state.attendance_results = None
-                st.session_state.attendance_logs = None
-                st.rerun()
-
-
-# ================= SCREEN 4: ATTENDANCE HISTORY =================
-
-def view_attendance_history():
-    teacher = st.session_state.teacher_data
-    teacher_id = teacher.get('teacher_id')
-
-    col_h1, col_h2 = st.columns([2.5, 1.0], vertical_alignment="center")
-    with col_h1:
-        st.markdown(
-            """
-            <div>
-                <h1 style="font-size: 2.1rem; font-weight: 800; color: #0F172A; margin: 0; text-align: left;">Attendance History</h1>
-                <p style="font-size: 0.92rem; color: #64748B; margin-top: 4px;">View previous attendance sessions and student records.</p>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-    with col_h2:
-        if st.button("🔄 Refresh", key="hist_btn_ref", type="secondary", width="stretch"):
-            st.rerun()
-
-    st.write("")
-
-    sessions = get_attendance_sessions_for_teacher(teacher_id)
-
-    # TABLE HEADER
-    st.markdown(
-        """
-        <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 16px; padding: 12px 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
-            <div style="display: flex; align-items: center; padding: 12px 0 14px 0; border-bottom: 1px solid #F1F5F9; font-size: 0.82rem; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px;">
-                <div style="flex: 1.8;">DATE</div>
-                <div style="flex: 1.4;">CLASS</div>
-                <div style="flex: 1.1;">DIVISION</div>
-                <div style="flex: 1.4;">SESSION TIME</div>
-                <div style="flex: 2.2; text-align: right;">ACTIONS</div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    if not sessions:
-        st.markdown(
-            """
-            <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 40px 20px; text-align: center; margin-top: 10px;">
-                <div style="font-size: 2rem; margin-bottom: 8px;">📋</div>
-                <div style="font-size: 1.1rem; font-weight: 700; color: #1E293B;">No attendance records found</div>
-                <div style="font-size: 0.88rem; color: #64748B; margin-top: 4px;">Take your first attendance session to view history here.</div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-        return
-
-    # Render Sessions Rows
-    for sess in sessions:
-        with st.container():
-            c_d, c_c, c_v, c_t, c_act = st.columns([1.8, 1.4, 1.1, 1.4, 2.2], vertical_alignment="center")
-
-            with c_d:
-                st.markdown(f"<span style='font-weight: 600; color: #334155; font-size: 0.92rem;'>📅 {sess['date_str']}</span>", unsafe_allow_html=True)
-
-            with c_c:
-                st.markdown(f"<span style='font-weight: 600; color: #334155; font-size: 0.92rem;'>{sess['standard']}</span>", unsafe_allow_html=True)
-
-            with c_v:
-                st.markdown(
-                    f"<span style='background: #EFF6FF; color: #2563EB; border-radius: 9999px; padding: 3px 12px; font-weight: 700; font-size: 0.85rem;'>{sess['division_letter']}</span>",
-                    unsafe_allow_html=True
-                )
-
-            with c_t:
-                st.markdown(f"<span style='font-size: 0.9rem; color: #64748B;'>{sess['time_str']}</span>", unsafe_allow_html=True)
-
-            with c_act:
-                ca1, ca2, ca3 = st.columns(3)
-                with ca1:
-                    if st.button("👁️ View", key=f"btn_view_{sess['session_id']}", help="View session details"):
-                        view_session_dialog(sess)
-                with ca2:
-                    # Prepare Excel bytes for session
-                    sess_df = pd.DataFrame([
-                        {
-                            'Roll No': l['roll_no'],
-                            'Student Name': l['student_name'],
-                            'Mark': 'P' if l['is_present'] else 'A',
-                            'Status': 'Present' if l['is_present'] else 'Absent',
-                            'Date': sess['date_str'],
-                            'Time': sess['time_str']
-                        }
-                        for l in sess['logs']
-                    ])
-                    sess_excel = generate_excel_bytes(sess_df, sheet_name="Session_Attendance")
-                    st.download_button(
-                        "📥 Excel",
-                        data=sess_excel,
-                        file_name=f"Attendance_{sess['standard']}_{sess['division_letter']}_{sess['ts_key']}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        key=f"dl_sess_{sess['session_id']}"
-                    )
-                with ca3:
-                    if st.button("🗑️ Delete", key=f"del_sess_{sess['session_id']}", help="Delete this session"):
-                        delete_attendance_session(sess['class_id'], sess['ts_key'])
-                        st.toast("Attendance session deleted.", icon="🗑️")
-                        st.rerun()
-
-            st.markdown("<hr style='margin: 0; border: none; border-top: 1px solid #F1F5F9;' />", unsafe_allow_html=True)
-
-
-# ================= DIALOGS & MODALS =================
 
 @st.dialog("➕ Add New Student")
 def add_student_dialog():
     teacher = st.session_state.teacher_data
     teacher_id = teacher.get('teacher_id')
-
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
-    name = st.text_input("Full Name", placeholder="e.g. Rajput ayushi", key="dlg_add_name")
+    name = st.text_input("Full Name", placeholder="e.g. Rajput Ayushi", key="dlg_add_name")
     roll = st.text_input("Roll Number", placeholder="e.g. 25", key="dlg_add_roll")
 
     c1, c2 = st.columns(2)
@@ -926,12 +549,8 @@ def add_student_dialog():
     with c2:
         sel_div = st.selectbox("Division", options=divisions, key="dlg_add_div")
 
-    photo_opt = st.radio("Student Photo", ["Upload Image", "Take with Webcam"], horizontal=True)
-    stu_img_file = None
-    if photo_opt == "Upload Image":
-        stu_img_file = st.file_uploader("Upload clear face photo", type=['jpg', 'jpeg', 'png'], key="dlg_add_file")
-    else:
-        stu_img_file = st.camera_input("Capture selfie", key="dlg_add_cam")
+    st.caption("💡 Upload **3–5 photos** from slightly different angles/distance for best recognition accuracy.")
+    images, labels = _pick_student_images("dlg_add", allow_camera=True)
 
     if st.button("Register Student", type="primary", width="stretch", key="dlg_btn_save_stu"):
         if not name.strip():
@@ -940,31 +559,37 @@ def add_student_dialog():
         if not roll.strip():
             st.error("Please enter a roll number.")
             return
-        if not stu_img_file:
-            st.error("Please provide a student photo for Face Recognition.")
+        if not images:
+            st.error("Please provide at least one face photo.")
             return
 
         try:
-            img = Image.open(stu_img_file)
-            corrected_img = ImageOps.exif_transpose(img)
-            img_np = np.array(corrected_img.convert('RGB'))
+            pil_images = []
+            for f in images:
+                img = Image.open(f)
+                pil_images.append(np.array(ImageOps.exif_transpose(img).convert('RGB')))
 
-            embeddings = get_face_embeddings(img_np)
+            with st.spinner("Extracting 512D face embeddings…"):
+                embeddings, statuses = extract_enrollment_embeddings(pil_images)
+
+            for st_ok in statuses:
+                if not st_ok['ok']:
+                    st.warning(f"Photo {st_ok['photo']}: {st_ok['reason']}", icon="⚠️")
+
             if not embeddings:
-                st.error("No clear face detected in the photo. Please use a well-lit front-facing portrait.")
+                st.error("No usable face photo. Use a well-lit, front-facing portrait where the face is sharp and large.")
                 return
 
-            face_emb = embeddings[0].tolist()
+            payload = build_embedding_payload(embeddings)
             class_id = _resolve_or_create_class_id(teacher_id, sel_std, sel_div)
 
-            res, err = register_student_in_class(class_id, name.strip(), roll.strip(), face_emb)
+            res, err = register_student_in_class(class_id, name.strip(), roll.strip(), payload)
             if err:
                 st.error(err)
                 return
 
-            train_classifier()
-            st.success(f"Student '{name.strip()}' registered successfully!")
-            time.sleep(0.8)
+            st.success(f"Student '{name.strip()}' registered with {len(embeddings)} face photo(s)!")
+            time.sleep(0.9)
             st.rerun()
         except Exception as e:
             st.error(f"Error registering student: {e}")
@@ -972,73 +597,573 @@ def add_student_dialog():
 
 @st.dialog("✏️ Edit Student")
 def edit_student_dialog(student):
-    st.write(f"Editing student details for **{student['name']}**")
+    st.write(f"Editing **{student['name']}** — Roll {student['roll_no']}, {student['class_badge']}")
+
     new_name = st.text_input("Student Name", value=student['name'], key="edit_name_in")
     new_roll = st.text_input("Roll Number", value=student['roll_no'], key="edit_roll_in")
+
+    emb_status = student.get('embedding_status', 'missing')
+    if emb_status == 'legacy':
+        st.warning("This student still has old 128D face data. Re-enroll below to enable AI recognition.", icon="🧠")
+    elif emb_status == 'missing':
+        st.warning("No face photos yet — recognition will skip this student.", icon="🧠")
+
+    st.caption("Optionally upload new face photos to re-enroll (replaces existing face data).")
+    images, _ = _pick_student_images("dlg_edit", allow_camera=False)
 
     if st.button("Save Changes", type="primary", width="stretch", key="btn_save_edit_stu"):
         if not new_name.strip() or not new_roll.strip():
             st.error("Name and Roll Number cannot be empty.")
             return
-
         ok = update_student_details(
             student_id=student['student_id'],
             name=new_name.strip(),
             roll_no=new_roll.strip(),
-            class_id=student['class_id']
+            class_id=student['class_id'],
         )
-        if ok:
-            st.success("Student updated successfully!")
-            time.sleep(0.6)
-            st.rerun()
-        else:
+        if not ok:
             st.error("Failed to update student.")
+            return
+
+        if images:
+            try:
+                pil_images = []
+                for f in images:
+                    img = Image.open(f)
+                    pil_images.append(np.array(ImageOps.exif_transpose(img).convert('RGB')))
+                with st.spinner("Extracting 512D face embeddings…"):
+                    embeddings, _ = extract_enrollment_embeddings(pil_images)
+                if not embeddings:
+                    st.error("No usable face in the new photos — face data left unchanged.")
+                    return
+                update_student_face_embeddings(student['student_id'], build_embedding_payload(embeddings))
+                st.success(f"Updated details and re-enrolled {len(embeddings)} face photo(s)!")
+            except Exception as e:
+                st.error(f"Details saved but face update failed: {e}")
+        else:
+            st.success("Student updated successfully!")
+        time.sleep(0.7)
+        st.rerun()
 
 
-@st.dialog("📋 Session Attendance Details")
-def view_session_dialog(session):
-    st.write(f"### {session['standard']} — {session['division']} ({session['date_str']})")
-    st.caption(f"Session Time: {session['time_str']} | Total: {session['total_count']} | Present: {session['present_count']}")
+# ================= PAGE 3: TAKE ATTENDANCE =================
+
+def _analysis_metrics(result):
+    m1, m2, m3, m4, m5 = st.columns(5)
+    with m1:
+        st.html(stat_card("🖼️", "Photos Used", result['photos_processed'], "", "blue"))
+    with m2:
+        st.html(stat_card("🙂", "Faces Detected", result['faces_detected'], "", "violet"))
+    with m3:
+        st.html(stat_card("✅", "Auto Present", len(result['present']), "Confident match", "green"))
+    with m4:
+        st.html(stat_card("🔍", "Needs Review", len(result['review']), "Verify manually", "amber"))
+    with m5:
+        st.html(stat_card("❓", "Unmatched", len(result['unknown_faces']), "No enrolled match", "red"))
+
+
+def _render_verification_queue(result):
+    """Uncertain matches: teacher confirms or ignores each one."""
+    decisions = st.session_state.att_decisions
+    enrolled = st.session_state.get('att_enrolled_students', [])
+    name_by_id = {s['student_id']: s['name'] for s in enrolled}
+    roll_by_id = {s['student_id']: s['roll_no'] for s in enrolled}
+
+    st.write("")
+    st.html("<h3 style='margin:0 0 2px 0;'>🔍 Manual Verification Queue</h3>")
+    st.caption(
+        f"Faces that matched between similarity {REVIEW_SIMILARITY} and {CONFIDENT_SIMILARITY} "
+        "(cosine). Confirm only when you can visually recognize the student — accuracy first."
+    )
+
+    for entry in result['review']:
+        sid = entry['student_id']
+        name = name_by_id.get(sid, f"Student {sid}")
+        roll = roll_by_id.get(sid, "—")
+        crop_rgb = None
+        if entry.get('crop') is not None:
+            crop_rgb = cv2_bgr_to_rgb(entry['crop'])
+
+        with st.container(border=True):
+            c_img, c_info, c_act = st.columns([0.7, 2.0, 1.6], vertical_alignment="center")
+            with c_img:
+                if crop_rgb is not None:
+                    st.image(crop_rgb, width=120)
+                else:
+                    st.html(pill("no crop", "slate"))
+            with c_info:
+                st.html(
+                    f"<b>{name}</b> — Roll {roll} &nbsp;&nbsp;"
+                    + pill(f"similarity {entry['similarity']:.3f}", "blue")
+                    + " &nbsp;" + pill(f"photo {entry['photo']}", "slate")
+                )
+                st.caption("Best guess by AI — please verify visually before confirming.")
+            with c_act:
+                if decisions.get(sid):
+                    st.html(pill("Marked Present", "green"))
+                    if st.button("↩ Undo", key=f"rev_undo_{sid}", width="stretch"):
+                        decisions.pop(sid, None)
+                        st.session_state.att_editor_version += 1
+                        st.rerun()
+                else:
+                    b1, b2 = st.columns(2)
+                    with b1:
+                        if st.button("✅ Present", key=f"rev_yes_{sid}", type="primary", width="stretch"):
+                            decisions[sid] = True
+                            st.session_state.att_editor_version += 1
+                            st.rerun()
+                    with b2:
+                        if st.button("✖ Ignore", key=f"rev_no_{sid}", width="stretch"):
+                            decisions[sid] = False
+                            st.session_state.att_editor_version += 1
+                            st.rerun()
+
+
+def cv2_bgr_to_rgb(crop_bgr):
+    import cv2
+    return cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2RGB) if crop_bgr is not None else None
+
+
+def _render_unknown_faces(result):
+    if not result['unknown_faces']:
+        return
+    with st.expander(f"❓ Unmatched faces ({len(result['unknown_faces'])}) — not enrolled or below review threshold"):
+        st.caption("These faces did not match any enrolled student at the review threshold. Add them to the class if they should be recognized.")
+        cols = st.columns(6)
+        for i, u in enumerate(result['unknown_faces']):
+            with cols[i % 6]:
+                crop = cv2_bgr_to_rgb(u.get('crop'))
+                if crop is not None:
+                    st.image(crop, width=96)
+                    st.caption(f"Photo {u['photo']}")
+
+
+def view_attendance():
+    teacher = st.session_state.teacher_data
+    teacher_id = teacher.get('teacher_id')
+
+    page_header(
+        "Take Attendance",
+        "Upload 3–5 classroom photos — AI recognizes enrolled students; uncertain matches wait for your confirmation.",
+        badge="AI Recognition",
+    )
+    st.write("")
+
+    standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
+
+    with st.container(border=True):
+        st.markdown("##### 🎓 Class Details")
+        c_cd1, c_cd2 = st.columns(2)
+        with c_cd1:
+            std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
+            chosen_std = st.selectbox("Standard / Class", options=standards, index=std_idx, key="att_std_sel")
+            st.session_state.selected_standard = chosen_std
+        with c_cd2:
+            div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
+            chosen_div = st.selectbox("Division", options=divisions, index=div_idx, key="att_div_sel")
+            st.session_state.selected_division = chosen_div
+
+    class_id = _resolve_or_create_class_id(teacher_id, chosen_std, chosen_div)
+    enrolled_students = get_class_enrolled_students(class_id) if class_id else []
+    st.session_state.att_enrolled_students = enrolled_students
+    candidates = [s for s in enrolled_students if s.get('embedding_status') == 'ok']
+
+    chips = (
+        f"**{len(enrolled_students)}** enrolled · **{len(candidates)}** face-ready"
+        + (f" · **{len(enrolled_students) - len(candidates)}** need re-enrollment" if len(enrolled_students) > len(candidates) else "")
+    )
+    st.info(f"Recognition scope: {chosen_std} — {chosen_div} · {chips}", icon="🎯")
+    if not candidates and enrolled_students:
+        st.error("No students in this class have usable 512D face data. Re-enroll faces on the Students page first.")
+        return
+
+    st.write("")
+
+    # ---- Photo input card ----
+    with st.container(border=True):
+        st.markdown("##### 📷 Classroom Photos")
+        mode = st.radio("Input Source", ["Upload photos", "Use camera"], horizontal=True, label_visibility="collapsed")
+
+        images_source = []
+        if mode == "Upload photos":
+            images_source = st.file_uploader(
+                f"Upload up to {MAX_PHOTOS} classroom photos ({RECOMMENDED_PHOTOS}+ recommended for reliable aggregation)",
+                type=['jpg', 'jpeg', 'png'],
+                accept_multiple_files=True,
+                key="att_file_upload",
+            )
+            if images_source and len(images_source) > MAX_PHOTOS:
+                st.error(f"Please upload at most {MAX_PHOTOS} photos per session.")
+                images_source = []
+        else:
+            cam = st.camera_input("Capture a classroom photo", key="att_cam_upload")
+            if cam:
+                images_source = [cam]
+                st.caption("Camera captures one photo at a time — upload mode with 3–5 photos gives better coverage.")
+
+        if images_source:
+            thumbs = st.columns(min(len(images_source), 5))
+            for i, f in enumerate(images_source):
+                with thumbs[i % 5]:
+                    st.image(f, width=130, caption=f"Photo {i + 1}")
+
+        st.write("")
+        run_analysis = st.button(
+            "🤖 Run AI Recognition", type="primary", key="btn_run_analysis", width="stretch",
+            disabled=not images_source,
+        )
+
+    if run_analysis:
+        if not images_source:
+            st.error("Please upload or capture a classroom photo first.")
+            return
+        if not candidates:
+            st.warning("No face-ready students enrolled in this class — add or re-enroll students first.", icon="⚠️")
+            return
+        if len(images_source) < RECOMMENDED_PHOTOS:
+            st.warning(
+                f"Only {len(images_source)} photo(s) — {RECOMMENDED_PHOTOS}–{MAX_PHOTOS} photos improve coverage "
+                "of students looking away or faces too small in one shot.", icon="⚠️")
+
+        pil_images = []
+        for f in images_source:
+            img = Image.open(f)
+            pil_images.append(np.array(ImageOps.exif_transpose(img).convert('RGB')))
+
+        progress = st.progress(0.0, text="Preparing recognition models…")
+
+        def _progress_cb(i, total, _idx):
+            frac = min((i + 1) / max(total, 1), 1.0)
+            progress.progress(frac, text=f"Analyzing photo {i + 1} of {total}…")
+
+        with st.spinner("Running SCRFD detection + ArcFace recognition…"):
+            result = run_session_analysis(pil_images, candidates, progress_cb=_progress_cb)
+
+        result['class_id'] = class_id
+        result['class_label'] = f"{chosen_std} — {chosen_div}"
+        st.session_state.att_session = result
+        st.session_state.att_decisions = {}
+        st.session_state.att_editor_version += 1
+        st.toast("Recognition finished — review the results below.", icon="🤖")
+
+    # ---- Results ----
+    result = st.session_state.get('att_session')
+    if not result:
+        return
+
+    st.write("")
+    st.html("<h2 style='font-size:1.35rem;font-weight:700;color:%s;'>📋 Review & Confirm Attendance</h2>" % TEXT)
+    _analysis_metrics(result)
+
+    if result['errors']:
+        for err in result['errors'][:5]:
+            st.caption(f"⚠️ {err}")
+
+    st.write("")
+    st.html("##### ✅ Confident Matches — auto-marked present")
+    if result['present']:
+        enrolled_now = st.session_state.get('att_enrolled_students', [])
+        info_by_id = {s['student_id']: s for s in enrolled_now}
+        rows = []
+        for sid, m in result['present'].items():
+            s = info_by_id.get(sid, {})
+            rows.append({
+                'Roll No': s.get('roll_no', '—'),
+                'Student Name': s.get('name', f"Student {sid}"),
+                'Similarity': f"{m['similarity']:.3f}",
+                'Photo': m['photo'],
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    else:
+        st.caption("No confident matches (similarity ≥ %.2f). Review the queue below — accuracy is prioritized over coverage." % CONFIDENT_SIMILARITY)
+
+    _render_verification_queue(result)
+    _render_unknown_faces(result)
+
+    if result.get('rejected'):
+        reasons = {}
+        for rj in result['rejected']:
+            reasons[rj['reason']] = reasons.get(rj['reason'], 0) + 1
+        with st.expander(f"🚫 Filtered by quality checks ({len(result['rejected'])} faces)"):
+            for reason, n in reasons.items():
+                st.caption(f"• {reason}: {n}")
+
+    st.write("")
+
+    # ---- Final editable table ----
+    st.html("##### 📝 Final Attendance Sheet")
+    st.caption("Adjust any mark before saving. Status shows how each mark was decided.")
+
+    enrolled_now = st.session_state.get('att_enrolled_students', [])
+    decisions = st.session_state.att_decisions
+    present_ids = set(result['present'].keys())
 
     rows = []
-    for l in session['logs']:
+    for s in sorted(enrolled_now, key=_roll_sort_key):
+        sid = s['student_id']
+        if sid in present_ids:
+            mark, status, source = "P", "Auto-recognized", f"AI photo {result['present'][sid]['photo']} (sim {result['present'][sid]['similarity']:.3f})"
+        elif decisions.get(sid) is True:
+            mark, status, source = "P", "Verified by you", "Manual verification"
+        elif sid in [e['student_id'] for e in result['review']]:
+            mark, status, source = "A", "Review — ignored", f"Uncertain (sim {max((e['similarity'] for e in result['review'] if e['student_id'] == sid), default=0):.3f})"
+        else:
+            mark, status, source = "A", "Absent", "—"
         rows.append({
+            "Roll No": s['roll_no'],
+            "Student Name": s['name'],
+            "Mark": mark,
+            "Status": status,
+            "Detection Source": source,
+            "Student ID": sid,
+        })
+
+    version = st.session_state.att_editor_version
+    edited = st.data_editor(
+        pd.DataFrame(rows),
+        key=f"att_final_editor_{version}",
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Roll No": st.column_config.TextColumn("Roll No", disabled=True),
+            "Student Name": st.column_config.TextColumn("Student Name", disabled=True),
+            "Mark": st.column_config.SelectboxColumn("Mark", options=["P", "A"], required=True),
+            "Status": st.column_config.TextColumn("Status", disabled=True),
+            "Detection Source": st.column_config.TextColumn("Detection Source", disabled=True),
+            "Student ID": st.column_config.NumberColumn("Student ID", disabled=True),
+        },
+    )
+    st.session_state.att_final_df = edited
+
+    st.write("")
+    c_act1, c_act2, c_act3 = st.columns([1.1, 1.1, 0.9])
+    clean_class_name = result.get('class_label', 'class').replace(" ", "_")
+    time_str = datetime.now().strftime("%Y%m%d_%H%M")
+
+    with c_act1:
+        if st.button("💾 Confirm & Save", type="primary", key="btn_confirm_att", width="stretch"):
+            try:
+                ts = datetime.now().isoformat()
+                logs = [
+                    {
+                        'student_id': int(r['Student ID']),
+                        'class_id': result['class_id'],
+                        'is_present': str(r['Mark']).strip().upper() == 'P',
+                        'timestamp': ts,
+                    }
+                    for _, r in edited.iterrows()
+                ]
+                create_attendance(logs)
+                saved_present = sum(1 for l in logs if l['is_present'])
+                st.success(f"Attendance saved — {saved_present} present / {len(logs)} students.")
+                st.session_state.att_session = None
+                st.session_state.att_decisions = {}
+                st.session_state.att_final_df = None
+                time.sleep(1)
+                st.rerun()
+            except Exception as e:
+                st.error(f"Save failed: {e}")
+
+    with c_act2:
+        export_df = edited.drop(columns=["Student ID"], errors="ignore")
+        st.download_button(
+            "📥 Download Excel (.xlsx)",
+            data=generate_excel_bytes(export_df, sheet_name="Attendance"),
+            file_name=f"Attendance_{clean_class_name}_{time_str}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key="btn_dl_excel",
+            width="stretch",
+        )
+
+    with c_act3:
+        if st.button("🗑️ Discard Session", key="btn_discard_att", width="stretch"):
+            st.session_state.att_session = None
+            st.session_state.att_decisions = {}
+            st.session_state.att_final_df = None
+            st.rerun()
+
+
+def _roll_sort_key(s):
+    try:
+        return (0, int(s['roll_no']))
+    except (ValueError, TypeError):
+        return (1, str(s['roll_no']))
+
+
+# ================= PAGE 4: REPORTS & HISTORY =================
+
+def view_history():
+    teacher = st.session_state.teacher_data
+    teacher_id = teacher.get('teacher_id')
+
+    col_h1, col_h2 = st.columns([2.4, 1.0], vertical_alignment="center")
+    with col_h1:
+        page_header("Reports & History", "Every recorded session with rates, filters and Excel export.", badge="Reports")
+    with col_h2:
+        if st.button("🔄 Refresh", key="hist_btn_ref", width="stretch"):
+            st.rerun()
+
+    st.write("")
+
+    sessions = get_attendance_sessions_for_teacher(teacher_id)
+
+    if not sessions:
+        empty_state("📋", "No attendance records yet",
+                    "Take your first attendance session — it will appear here with full history and exports.")
+        return
+
+    # Filters
+    class_names = sorted(set(s.get('class_name') or f"{s.get('standard')} — {s.get('division')}" for s in sessions))
+    f1, f2, _ = st.columns([1.4, 1.4, 1.4])
+    with f1:
+        selected_class = st.selectbox("Filter by class", options=["All Classes"] + class_names, key="hist_class_filter")
+    with f2:
+        limit = st.selectbox("Show", options=["All sessions", "Last 10", "Last 25"], index=1, key="hist_limit")
+
+    filtered = sessions
+    if selected_class != "All Classes":
+        filtered = [s for s in sessions if (s.get('class_name') or f"{s.get('standard')} — {s.get('division')}") == selected_class]
+    if limit != "All sessions":
+        n = int(limit.split()[-1])
+        filtered = filtered[:n]
+
+    # KPIs
+    rates = [round(s['present_count'] / s['total_count'] * 100, 1) for s in filtered if s['total_count']]
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        st.html(stat_card("🗂️", "Sessions", len(filtered), "", "blue"))
+    with k2:
+        avg_rate = round(sum(rates) / len(rates), 1) if rates else 0
+        st.html(stat_card("📊", "Avg Rate", f"{avg_rate}%", "", "violet"))
+    with k3:
+        best = max(rates) if rates else 0
+        st.html(stat_card("🏆", "Best Rate", f"{best}%", "", "green"))
+    with k4:
+        total_logs = sum(s['total_count'] for s in filtered)
+        st.html(stat_card("🧾", "Records", total_logs, "", "amber"))
+
+    st.write("")
+    st.html("##### 📈 Attendance rate per session")
+    if filtered:
+        chart_data = pd.DataFrame({
+            "Rate (%)": rates,
+        }, index=[f"{s['date_str']} {s['time_str']}" for s in filtered if s['total_count']])
+        if len(chart_data):
+            st.bar_chart(chart_data, color=PRIMARY, height=240)
+        else:
+            st.caption("No sessions with students recorded yet.")
+    st.write("")
+
+    # Sessions table
+    table_header(["Date", "Class", "Present / Total", "Session Time", "Actions"], [1.6, 1.6, 1.4, 1.2, 2.0])
+    for sess in filtered:
+        rate = round(sess['present_count'] / sess['total_count'] * 100) if sess['total_count'] else 0
+        rate_tone = "green" if rate >= 75 else ("amber" if rate >= 50 else "red")
+        with st.container():
+            c_d, c_c, c_v, c_t, c_act = st.columns([1.6, 1.6, 1.4, 1.2, 2.0], vertical_alignment="center")
+            with c_d:
+                st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.92rem;'>📅 {sess['date_str']}</span>")
+            with c_c:
+                st.html(
+                    f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.9rem;'>{sess['standard']}</span> "
+                    + pill(sess['division_letter'], "blue")
+                )
+            with c_v:
+                st.html(
+                    pill(f"{sess['present_count']}/{sess['total_count']} · {rate}%", rate_tone)
+                )
+            with c_t:
+                st.html(f"<span style='font-size:.9rem;color:{TEXT_MUTED};'>{sess['time_str']}</span>")
+            with c_act:
+                ca1, ca2, ca3 = st.columns(3)
+                with ca1:
+                    if st.button("👁 View", key=f"btn_view_{sess['session_id']}", help="View session details"):
+                        view_session_dialog(sess)
+                with ca2:
+                    sess_df = pd.DataFrame([
+                        {
+                            'Roll No': l['roll_no'],
+                            'Student Name': l['student_name'],
+                            'Mark': 'P' if l['is_present'] else 'A',
+                            'Status': 'Present' if l['is_present'] else 'Absent',
+                            'Date': sess['date_str'],
+                            'Time': sess['time_str'],
+                        }
+                        for l in sess['logs']
+                    ])
+                    st.download_button(
+                        "📥 Excel",
+                        data=generate_excel_bytes(sess_df, sheet_name="Session_Attendance"),
+                        file_name=f"Attendance_{sess['standard']}_{sess['division_letter']}_{sess['ts_key']}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key=f"dl_sess_{sess['session_id']}",
+                    )
+                with ca3:
+                    if st.button("🗑 Delete", key=f"del_sess_{sess['session_id']}", help="Delete this session"):
+                        delete_attendance_session(sess['class_id'], sess['ts_key'])
+                        st.toast("Attendance session deleted.", icon="🗑️")
+                        st.rerun()
+            row_divider()
+
+
+@st.dialog("📋 Session Details")
+def view_session_dialog(session):
+    st.html(
+        f"### {session['standard']} — {session['division']}"
+        f"<div style='font-size:.85rem;color:{TEXT_MUTED};'>{session['date_str']} · {session['time_str']}</div>"
+    )
+    st.html(
+        pill(f"Present {session['present_count']}", "green") + "  " +
+        pill(f"Absent {session['total_count'] - session['present_count']}", "red") + "  " +
+        pill(f"Total {session['total_count']}", "slate")
+    )
+    rows = [
+        {
             'Roll No': l['roll_no'],
             'Student Name': l['student_name'],
             'Mark': 'P' if l['is_present'] else 'A',
-            'Status': 'Present' if l['is_present'] else 'Absent'
-        })
+            'Status': 'Present' if l['is_present'] else 'Absent',
+        }
+        for l in session['logs']
+    ]
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
-    df = pd.DataFrame(rows)
-    st.dataframe(df, width="stretch", hide_index=True)
 
-
-@st.dialog("⚙️ School Settings")
+@st.dialog("⚙️ Settings")
 def school_settings_dialog():
     teacher = st.session_state.teacher_data
     teacher_id = teacher.get('teacher_id')
 
-    st.write("### School & Classroom Settings")
+    st.markdown("##### Teacher Account")
     st.text_input("Teacher Name", value=teacher.get('name', ''), disabled=True)
     st.text_input("Username / Email", value=teacher.get('username', ''), disabled=True)
 
     st.divider()
-    st.write("#### Add New Classroom")
+    st.markdown("##### Add New Classroom")
     new_std = st.text_input("Standard / Class", placeholder="e.g. Class 11", key="cfg_new_std")
     new_div = st.text_input("Division", placeholder="e.g. Division A", key="cfg_new_div")
-
     if st.button("Create Classroom", type="primary", width="stretch", key="cfg_btn_create_cls"):
         if not new_std.strip() or not new_div.strip():
             st.error("Please enter both Standard and Division.")
             return
-
         cid = _resolve_or_create_class_id(teacher_id, new_std.strip(), new_div.strip())
         if cid:
-            st.success(f"Classroom '{new_std.strip()} — {new_div.strip()}' created successfully!")
+            st.success(f"Classroom '{new_std.strip()} — {new_div.strip()}' created!")
             time.sleep(0.8)
             st.rerun()
         else:
             st.error("Could not create classroom.")
+
+    st.divider()
+    st.markdown("##### Recognition Configuration")
+    st.caption(
+        f"Model: InsightFace **buffalo_l** — SCRFD det_10g detector + ArcFace w600k_r50 (512D embeddings, cosine similarity)\n\n"
+        f"• Auto-present threshold: similarity ≥ **{CONFIDENT_SIMILARITY}**\n\n"
+        f"• Manual review window: **{REVIEW_SIMILARITY}–{CONFIDENT_SIMILARITY}**\n\n"
+        f"• Below {REVIEW_SIMILARITY}: face treated as unmatched\n\n"
+        f"• Quality filters: detection score ≥ 0.5, min face 36 px, blur & lighting checks\n\n"
+        f"• Tiling: automatic second pass with 25 % overlap for small/distant faces in large photos"
+    )
 
 
 # ================= AUTH SCREEN =================
@@ -1046,13 +1171,10 @@ def school_settings_dialog():
 def register_teacher(username, name, password, confirm_password):
     if not username or not name or not password or not confirm_password:
         return False, "All fields are required"
-
     if check_teacher_exists(username):
         return False, "Username or email already exists"
-
     if password != confirm_password:
         return False, "Passwords do not match"
-
     try:
         create_teacher(username, name, password)
         return True, "Teacher registered successfully"
@@ -1063,75 +1185,47 @@ def register_teacher(username, name, password, confirm_password):
 def login_teacher(username, password):
     if not username or not password:
         return False
-
     teacher = teacher_login(username, password)
     if teacher:
         st.session_state.user_role = 'teacher'
         st.session_state.teacher_data = teacher
         st.session_state.is_logged_in = True
         return True
-
     return False
 
 
 def teacher_auth_screen():
     style_base_layout()
     style_background_layout()
-
-    logo_b64 = _get_logo_b64()
-    logo_src = f"data:image/png;base64,{logo_b64}" if logo_b64 else "logo.png"
-
-    # Centered Header with Lectra Logo
-    st.markdown(
-        f"""
-        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 25px; margin-bottom: 22px;">
-            <div style="background: #000000; padding: 12px 26px; border-radius: 20px; box-shadow: 0 10px 25px -5px rgba(0, 128, 255, 0.25), 0 8px 10px -6px rgba(124, 58, 237, 0.2); border: 1.5px solid rgba(124, 58, 237, 0.35); display: flex; align-items: center; justify-content: center;">
-                <img src="{logo_src}" height="65px" style="object-fit: contain;">
-            </div>
-            <h1 style="text-align: center; margin-top: 14px; margin-bottom: 2px; font-size: 2.5rem; font-weight: 800; background: linear-gradient(135deg, #0080FF 0%, #7C3AED 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-family: 'Outfit', sans-serif; letter-spacing: 1px;">
-                LECTRA
-            </h1>
-            <p style="text-align: center; color: #64748B; font-size: 1.0rem; font-weight: 600; margin-top: 2px; margin-bottom: 6px; font-family: 'Outfit', sans-serif;">
-                Smart attendance for teachers
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    header_home()
 
     if 'teacher_auth_mode' not in st.session_state:
         st.session_state.teacher_auth_mode = 'login'
 
-    # Centered compact white card enclosing all inputs
-    col_l, col_center, col_r = st.columns([1, 1.25, 1])
-
+    col_l, col_center, col_r = st.columns([1, 1.3, 1])
     with col_center:
         with st.container(border=True):
             if st.session_state.teacher_auth_mode == 'login':
-                st.markdown(
-                    """
-                    <div style="margin-bottom: 18px;">
-                        <div style="font-size: 1.6rem; font-weight: 800; color: #0F172A; font-family: 'Outfit', sans-serif; margin-bottom: 4px;">Welcome back</div>
-                        <div style="font-size: 0.95rem; color: #64748B; font-family: 'Outfit', sans-serif;">Sign in to continue to your Lectra dashboard.</div>
+                st.html(
+                    f"""
+                    <div style="margin-bottom:18px;">
+                        <div style="font-size:1.5rem;font-weight:800;color:{TEXT};margin-bottom:4px;">Welcome back</div>
+                        <div style="font-size:.92rem;color:{TEXT_MUTED};">Sign in to continue to your Lectra dashboard.</div>
                     </div>
-                    """,
-                    unsafe_allow_html=True
+                    """
                 )
-
                 login_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_login_user")
                 login_pass = st.text_input("Password", type="password", placeholder="Enter your password", key="t_login_pass")
-
                 st.write("")
                 if st.button("Sign in", type="primary", width="stretch", key="t_btn_signin"):
                     if not login_user.strip() or not login_pass:
                         st.error("Please enter both username/email and password.")
                     elif login_teacher(login_user.strip(), login_pass):
-                        st.success("Signed in successfully! 🎉")
+                        st.toast("Signed in successfully", icon="🎉")
                         time.sleep(0.5)
                         st.rerun()
                     else:
                         st.error("Invalid username or password.")
-
                 st.write("")
                 col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
                 with col_msg:
@@ -1140,31 +1234,22 @@ def teacher_auth_screen():
                     if st.button("Create account", type="tertiary", width="stretch", key="t_btn_to_reg"):
                         st.session_state.teacher_auth_mode = 'register'
                         st.rerun()
-
             else:
-                st.markdown(
-                    """
-                    <div style="margin-bottom: 18px;">
-                        <div style="font-size: 1.6rem; font-weight: 800; color: #0F172A; font-family: 'Outfit', sans-serif; margin-bottom: 4px;">Create an account</div>
-                        <div style="font-size: 0.95rem; color: #64748B; font-family: 'Outfit', sans-serif;">Sign up to start taking smart attendance with Lectra.</div>
+                st.html(
+                    f"""
+                    <div style="margin-bottom:18px;">
+                        <div style="font-size:1.5rem;font-weight:800;color:{TEXT};margin-bottom:4px;">Create an account</div>
+                        <div style="font-size:.92rem;color:{TEXT_MUTED};">Sign up to start taking smart attendance with Lectra.</div>
                     </div>
-                    """,
-                    unsafe_allow_html=True
+                    """
                 )
-
                 reg_name = st.text_input("Full Name", placeholder="e.g. Prof. John Doe", key="t_reg_name")
                 reg_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_reg_user")
                 reg_pass = st.text_input("Password", type="password", placeholder="Enter password", key="t_reg_pass")
                 reg_conf = st.text_input("Confirm Password", type="password", placeholder="Confirm password", key="t_reg_conf")
-
                 st.write("")
                 if st.button("Create account", type="primary", width="stretch", key="t_btn_signup"):
-                    success, message = register_teacher(
-                        reg_user.strip(),
-                        reg_name.strip(),
-                        reg_pass,
-                        reg_conf
-                    )
+                    success, message = register_teacher(reg_user.strip(), reg_name.strip(), reg_pass, reg_conf)
                     if success:
                         st.success(message)
                         login_teacher(reg_user.strip(), reg_pass)
@@ -1172,7 +1257,6 @@ def teacher_auth_screen():
                         st.rerun()
                     else:
                         st.error(message)
-
                 st.write("")
                 col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
                 with col_msg:
@@ -1182,16 +1266,16 @@ def teacher_auth_screen():
                         st.session_state.teacher_auth_mode = 'login'
                         st.rerun()
 
-    st.markdown(
-        """
-        <div style="text-align: center; font-size: 0.85rem; color: #94A3B8; margin-top: 30px; margin-bottom: 20px; font-family: 'Outfit', sans-serif;">
-            Lectra &bull; Teacher Portal
+    st.html(
+        f"""
+        <div style="text-align:center;font-size:.82rem;color:{TEXT_MUTED};margin-top:28px;margin-bottom:16px;">
+            Lectra &bull; Smart Attendance System &bull; SCRFD + ArcFace face recognition
         </div>
-        """,
-        unsafe_allow_html=True
+        """
     )
 
 
 # Aliases
 teacher_screen_login = teacher_auth_screen
 teacher_screen_register = teacher_auth_screen
+

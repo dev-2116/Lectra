@@ -1,593 +1,435 @@
+"""
+Lectra UI — design system and theme.
+
+Theme modeled after modern SaaS dashboards (light slate palette, blue-600
+primary, Inter typography, rounded-2xl cards, soft shadows). Provides the
+global CSS plus small HTML helpers (cards, pills, avatars, page headers)
+used by every screen.
+"""
+
 import streamlit as st
 
-def style_background_layout():
-    st.markdown(
-        """<style>
-.stApp {
-    background: #F8FAFC !important;
-}
-</style>""",
-        unsafe_allow_html=True
+# ---------------- Design tokens ----------------
+BG = "#F8FAFC"
+CARD = "#FFFFFF"
+BORDER = "#E2E8F0"
+TEXT = "#0F172A"
+TEXT_BODY = "#334155"
+TEXT_MUTED = "#64748B"
+TEXT_FAINT = "#94A3B8"
+PRIMARY = "#155DFC"
+PRIMARY_HOVER = "#1249D8"
+PRIMARY_SOFT = "#EFF6FF"
+PRIMARY_BORDER = "#BFDBFE"
+SUCCESS = "#059669"
+SUCCESS_SOFT = "#ECFDF5"
+WARN = "#D97706"
+WARN_SOFT = "#FEF3C7"
+DANGER = "#DC2626"
+DANGER_SOFT = "#FEF2F2"
+VIOLET = "#6153F5"
+VIOLET_SOFT = "#F0EEFF"
+
+
+def _font_import():
+    return (
+        "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');"
     )
+
+
+def _core_css():
+    """CSS shared by all screens (auth + dashboard)."""
+    return f"""
+    {_font_import()}
+
+    /* Hide Streamlit default chrome */
+    #MainMenu, footer, header {{ visibility: hidden; height: 0; }}
+
+    html, body, .stApp, button, input, label, p, span, h1, h2, h3, h4, h5 {{
+        font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif !important;
+    }}
+
+    /* Streamlit's Material Symbols icons must keep their ligature font
+       (raw icon names like "upload" would render as text otherwise) */
+    span[data-testid="stIconMaterial"], span.stIconMaterial {{
+        font-family: 'Material Symbols Rounded' !important;
+        font-weight: normal !important;
+        font-style: normal !important;
+        letter-spacing: normal !important;
+        text-transform: none !important;
+        -webkit-font-feature-settings: 'liga' !important;
+        font-feature-settings: 'liga' !important;
+        -webkit-font-smoothing: antialiased !important;
+    }}
+
+    .stApp {{ background: {BG} !important; color: {TEXT_BODY}; }}
+
+    h1, h2, h3, h4 {{
+        color: {TEXT} !important;
+        font-weight: 700 !important;
+        letter-spacing: -0.3px !important;
+    }}
+
+    /* ---------- Buttons ---------- */
+    button {{
+        border-radius: 12px !important;
+        font-weight: 600 !important;
+        min-height: 44px !important;
+        transition: all .18s cubic-bezier(.4,0,.2,1) !important;
+    }}
+
+    button[kind="primary"] {{
+        background: {PRIMARY} !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        box-shadow: 0 3px 10px rgba(21, 93, 252, .30) !important;
+    }}
+    button[kind="primary"] p, button[kind="primary"] span {{ color: #FFFFFF !important; font-weight: 700 !important; }}
+    button[kind="primary"]:hover {{
+        background: {PRIMARY_HOVER} !important;
+        transform: translateY(-1px);
+        box-shadow: 0 6px 16px rgba(21, 93, 252, .38) !important;
+    }}
+
+    button[kind="secondary"], button[kind="tertiaryForm"] {{
+        background: {CARD} !important;
+        border: 1.5px solid {BORDER} !important;
+        box-shadow: 0 1px 2px rgba(0,0,0,.04) !important;
+    }}
+    button[kind="secondary"] p, button[kind="secondary"] span,
+    button[kind="tertiaryForm"] p, button[kind="tertiaryForm"] span {{ color: {TEXT} !important; }}
+    button[kind="secondary"]:hover, button[kind="tertiaryForm"]:hover {{
+        background: #F1F5F9 !important; border-color: {TEXT_FAINT} !important;
+    }}
+
+    button[kind="tertiary"] {{
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+    }}
+    button[kind="tertiary"] p, button[kind="tertiary"] span {{ color: {PRIMARY} !important; font-weight: 700 !important; }}
+
+    /* ---------- Sidebar ---------- */
+    section[data-testid="stSidebar"] {{
+        background: {CARD} !important;
+        border-right: 1px solid {BORDER} !important;
+    }}
+    section[data-testid="stSidebar"] .block-container {{ padding: 1.1rem 0.9rem !important; }}
+    div[data-testid="stSidebarHeader"],
+    button[data-testid="stSidebarCollapseButton"] {{ display: none !important; }}
+
+    section[data-testid="stSidebar"] button {{
+        border-radius: 12px !important;
+        min-height: 44px !important;
+        padding: .55rem 1rem !important;
+        justify-content: flex-start !important;
+        text-align: left !important;
+        margin-bottom: .35rem !important;
+        border: 1.5px solid transparent !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }}
+    section[data-testid="stSidebar"] button > div {{
+        justify-content: flex-start !important;
+        width: 100% !important;
+    }}
+    section[data-testid="stSidebar"] button p, section[data-testid="stSidebar"] button span {{
+        color: {TEXT_BODY} !important; font-weight: 600 !important;
+    }}
+    section[data-testid="stSidebar"] button:hover {{ background: #F1F5F9 !important; }}
+    section[data-testid="stSidebar"] button[kind="primary"] {{
+        background: {PRIMARY_SOFT} !important;
+        border-color: {PRIMARY_BORDER} !important;
+        box-shadow: none !important;
+    }}
+    section[data-testid="stSidebar"] button[kind="primary"] p,
+    section[data-testid="stSidebar"] button[kind="primary"] span {{
+        color: {PRIMARY} !important; font-weight: 700 !important;
+    }}
+    section[data-testid="stSidebar"] hr {{ border-color: {BORDER} !important; }}
+
+    /* ---------- Inputs ---------- */
+    div[data-baseweb="select"] > div {{
+        border-radius: 10px !important; border-color: {BORDER} !important; background: {CARD} !important;
+    }}
+    div[data-baseweb="input"], div[data-baseweb="select"] {{
+        max-width: 100% !important;
+    }}
+    input, textarea {{
+        border-radius: 10px !important;
+        border: 1.5px solid {BORDER} !important;
+        background: {CARD} !important;
+        color: {TEXT} !important;
+        width: 100%;
+        box-sizing: border-box;
+    }}
+    input:focus, textarea:focus {{
+        border-color: {PRIMARY} !important;
+        box-shadow: 0 0 0 3px rgba(21, 93, 252, .14) !important;
+    }}
+    div[data-baseweb="checkbox"] span {{ background: {CARD} !important; border-color: {BORDER} !important; }}
+
+    /* ---------- Cards & containers ---------- */
+    .attend-card {{
+        background: {CARD};
+        border: 1px solid {BORDER};
+        border-radius: 18px;
+        box-shadow: 0 1px 3px rgba(0,0,0,.04);
+    }}
+    div[data-testid="stVerticalBlockBorderWrapper"] {{
+        background: {CARD} !important;
+        border: 1px solid {BORDER} !important;
+        border-radius: 18px !important;
+        box-shadow: 0 1px 3px rgba(0,0,0,.04) !important;
+    }}
+
+    /* ---------- Alerts / toasts ---------- */
+    div[data-testid="stAlert"] {{
+        border-radius: 14px !important;
+        border: 1px solid {BORDER} !important;
+        background: {CARD} !important;
+    }}
+
+    /* ---------- Tables ---------- */
+    div[data-testid="stDataFrame"] {{
+        border: 1px solid {BORDER} !important;
+        border-radius: 14px !important;
+        overflow: hidden;
+    }}
+
+    /* ---------- Progress / spinner ---------- */
+    div[data-testid="stProgress"] > div {{ background: {PRIMARY} !important; }}
+    .stSpinner > div {{ border-top-color: {PRIMARY} !important; }}
+
+    /* ---------- Dialogs ---------- */
+    div[data-testid="stDialog"] div[role="dialog"] {{
+        border-radius: 20px !important;
+        border: 1px solid {BORDER} !important;
+        box-shadow: 0 24px 60px rgba(2, 6, 23, .18) !important;
+    }}
+
+    /* ---------- Camera / uploader ---------- */
+    div[data-testid="stCameraInput"] button,
+    div[data-testid="stFileUploaderDropzone"] {{
+        border-radius: 14px !important;
+        border: 2px dashed {BORDER} !important;
+        background: #F8FAFC !important;
+    }}
+    div[data-testid="stFileUploaderDropzone"] button,
+    div[data-testid="stCameraInput"] button {{
+        min-height: 36px !important;
+        padding: 2px 14px !important;
+        font-size: .85rem !important;
+        border-radius: 9px !important;
+        background: {CARD} !important;
+        border: 1px solid {BORDER} !important;
+        box-shadow: none !important;
+        display: inline-flex !important;
+        white-space: nowrap !important;
+    }}
+
+    /* ---------- Misc ---------- */
+    hr {{ border-color: {BORDER} !important; opacity: .6; }}
+    img {{ border-radius: 10px; }}
+    """
+
+
+def style_background_layout():
+    st.html(f"""<style>.stApp {{ background: {BG} !important; }}</style>""")
+
 
 def style_background_home():
-    st.markdown(
-        """
-        <style>
-
-        .stApp {
-            background: linear-gradient(180deg, #F0F4FF 0%, #F8FAFC 100%) !important;
-            background-attachment: fixed !important;
-        }
-
-        .stApp div[data-testid="stColumn"] {
-            background-color: #FFFFFF !important;
-            padding: 2.2rem 2rem !important;
-            border-radius: 2rem !important;
-            border: 1px solid #E2E8F0 !important;
-            box-shadow: 0 10px 25px -5px rgba(0, 128, 255, 0.08), 0 8px 10px -6px rgba(124, 58, 237, 0.06) !important;
-            max-width: 800px;
-            margin: auto;
-            transition: all 0.25s ease-in-out !important;
-        }
-
-        .stApp div[data-testid="stColumn"]:hover {
-            transform: translateY(-3px) !important;
-            box-shadow: 0 18px 30px -10px rgba(124, 58, 237, 0.14), 0 8px 15px -5px rgba(0, 128, 255, 0.1) !important;
-            border-color: #CBD5E1 !important;
-        }
-
-        </style>
-        """,
-        unsafe_allow_html=True
-    )
+    st.html(f"""<style>.stApp {{ background: {BG} !important; }}</style>""")
 
 
 def style_background_dashboard():
-    st.markdown(
-        """
-        <style>
-            .stApp {
-                background: #F8FAFC !important;
-            }
-        </style>
-        """,
-        unsafe_allow_html=True
-    )
+    st.html(f"""<style>.stApp {{ background: {BG} !important; }}</style>""")
 
 
 def style_dashboard_layout():
-    st.markdown(
-        """
-        <style>
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap');
+    """Main app shell: dashboard + all pages."""
+    st.html(
+        f"""<style>
+        {_core_css()}
 
-        /* Hide Streamlit default chrome */
-        #MainMenu, footer, header {
-            visibility: hidden;
-            height: 0;
-        }
+        .block-container {{
+            max-width: 1360px !important;
+            padding: 1.6rem 2.2rem 3rem 2.2rem !important;
+        }}
 
-        .stApp {
-            background-color: #F8FAFC !important;
-            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
-        }
-
-        /* Wide Container for SaaS Dashboard */
-        .block-container {
-            max-width: 1380px !important;
-            padding-top: 1.5rem !important;
-            padding-bottom: 3rem !important;
-            padding-left: 2.2rem !important;
-            padding-right: 2.2rem !important;
-        }
-
-        /* Modern Sidebar */
-        section[data-testid="stSidebar"] {
-            background-color: #FFFFFF !important;
-            border-right: 1px solid #E2E8F0 !important;
-            box-shadow: 2px 0 8px rgba(0, 0, 0, 0.02) !important;
-            width: 255px !important;
-        }
-
-        section[data-testid="stSidebar"] .block-container {
-            padding: 1.2rem 1rem !important;
-        }
-
-        /* Hide raw sidebar collapse text leak */
-        button[data-testid="stSidebarCollapseButton"] {
-            display: none !important;
-        }
-
-        /* Base button typography */
-        button {
-            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
-            letter-spacing: 0.2px !important;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
-        }
-
-        /* PRIMARY BLUE BUTTONS - CRISP WHITE TEXT ALWAYS */
-        button[data-testid="baseButton-primary"],
-        button[kind="primary"] {
-            background: #2563EB !important;
-            color: #FFFFFF !important;
-            border: none !important;
-            border-radius: 12px !important;
-            font-weight: 700 !important;
-            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28) !important;
-            min-height: 46px !important;
-        }
-
-        button[data-testid="baseButton-primary"] *,
-        button[kind="primary"] *,
-        button[data-testid="baseButton-primary"] p,
-        button[data-testid="baseButton-primary"] span,
-        button[kind="primary"] p,
-        button[kind="primary"] span {
-            color: #FFFFFF !important;
-            font-weight: 700 !important;
-            font-size: 0.95rem !important;
-        }
-
-        button[data-testid="baseButton-primary"]:hover,
-        button[kind="primary"]:hover {
-            background: #1D4ED8 !important;
-            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.38) !important;
-            transform: translateY(-1px) !important;
-        }
-
-        /* SECONDARY BUTTONS - CRISP WHITE WITH DARK HIGH-CONTRAST TEXT */
-        button[data-testid="baseButton-secondary"],
-        button[kind="secondary"] {
-            background: #FFFFFF !important;
-            border: 1.5px solid #CBD5E1 !important;
-            border-radius: 12px !important;
-            font-weight: 600 !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
-            min-height: 46px !important;
-        }
-
-        button[data-testid="baseButton-secondary"] *,
-        button[kind="secondary"] *,
-        button[data-testid="baseButton-secondary"] p,
-        button[data-testid="baseButton-secondary"] span,
-        button[kind="secondary"] p,
-        button[kind="secondary"] span {
-            color: #0F172A !important;
-            font-weight: 600 !important;
-            font-size: 0.95rem !important;
-        }
-
-        button[data-testid="baseButton-secondary"]:hover,
-        button[kind="secondary"]:hover {
-            background: #F1F5F9 !important;
-            border-color: #94A3B8 !important;
-            transform: translateY(-1px) !important;
-        }
-
-        button[data-testid="baseButton-secondary"]:hover *,
-        button[kind="secondary"]:hover * {
-            color: #000000 !important;
-        }
-
-        /* TERTIARY BUTTONS */
-        button[data-testid="baseButton-tertiary"],
-        button[kind="tertiary"] {
-            background: #F8FAFC !important;
-            border: 1.5px solid #E2E8F0 !important;
-            border-radius: 10px !important;
-        }
-
-        button[data-testid="baseButton-tertiary"] *,
-        button[kind="tertiary"] * {
-            color: #2563EB !important;
-            font-weight: 700 !important;
-        }
-
-        /* SIDEBAR SPECIFIC BUTTON STYLING */
-        section[data-testid="stSidebar"] button {
-            border-radius: 12px !important;
-            min-height: 44px !important;
-            padding: 0.65rem 1rem !important;
-            text-align: left !important;
-            justify-content: flex-start !important;
-            margin-bottom: 0.4rem !important;
-        }
-
-        /* Sidebar Active Tab: Soft sky-blue pill with vibrant blue text */
-        section[data-testid="stSidebar"] button[data-testid="baseButton-primary"],
-        section[data-testid="stSidebar"] button[kind="primary"] {
-            background: #EFF6FF !important;
-            border: 1.5px solid #BFDBFE !important;
-            box-shadow: 0 1px 3px rgba(37, 99, 235, 0.1) !important;
-        }
-
-        section[data-testid="stSidebar"] button[data-testid="baseButton-primary"] *,
-        section[data-testid="stSidebar"] button[kind="primary"] *,
-        section[data-testid="stSidebar"] button[data-testid="baseButton-primary"] p,
-        section[data-testid="stSidebar"] button[kind="primary"] p {
-            color: #1D4ED8 !important;
-            font-weight: 700 !important;
-        }
-
-        /* Sidebar Inactive Tab: Clean white button with bold dark slate text */
-        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"],
-        section[data-testid="stSidebar"] button[kind="secondary"] {
-            background: #FFFFFF !important;
-            border: 1px solid #E2E8F0 !important;
-            box-shadow: none !important;
-        }
-
-        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"] *,
-        section[data-testid="stSidebar"] button[kind="secondary"] *,
-        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"] p,
-        section[data-testid="stSidebar"] button[kind="secondary"] p {
-            color: #334155 !important;
-            font-weight: 600 !important;
-        }
-
-        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover {
-            background: #F1F5F9 !important;
-            border-color: #CBD5E1 !important;
-        }
-
-        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover * {
-            color: #0F172A !important;
-        }
-
-        /* Headings & Text */
-        h1, h2, h3, h4 {
-            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
-            color: #0F172A !important;
-            font-weight: 700 !important;
-            letter-spacing: -0.3px !important;
-        }
-
-        p, span, label {
-            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
-            color: #334155;
-        }
-
-        /* Clean SaaS Cards */
-        .attend-card {
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 16px;
-            padding: 24px;
-            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.03);
-            margin-bottom: 20px;
-        }
-
-        /* Inputs & Dropdowns */
-        div[data-baseweb="select"] > div {
-            border-radius: 10px !important;
-            border-color: #CBD5E1 !important;
-            background-color: #FFFFFF !important;
-            font-size: 0.92rem !important;
-        }
-
-        input {
-            border-radius: 10px !important;
-            border: 1.5px solid #CBD5E1 !important;
-            background-color: #FFFFFF !important;
-            font-size: 0.92rem !important;
-            padding: 0.6rem 0.85rem !important;
-        }
-
-        input:focus {
-            border-color: #2563EB !important;
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
-        }
-
-        /* Table Custom Styling */
-        div[data-testid="stDataFrame"] {
-            border-radius: 12px;
-            overflow: hidden;
-            border: 1px solid #E2E8F0;
-        }
-
-        /* Native Streamlit Border Container as Clean White Card */
-        div[data-testid="stVerticalBlockBorderWrapper"] {
-            background-color: #FFFFFF !important;
-            border: 1px solid #E2E8F0 !important;
-            border-radius: 20px !important;
-            box-shadow: 0 10px 30px -5px rgba(0, 128, 255, 0.06), 0 4px 12px -3px rgba(124, 58, 237, 0.05) !important;
-            padding: 26px 24px !important;
-        }
-
-        /* Badge Utilities */
-        .pill-badge {
-            display: inline-flex;
-            align-items: center;
-            padding: 4px 12px;
-            border-radius: 9999px;
-            font-size: 0.82rem;
-            font-weight: 600;
-        }
-        .pill-success {
-            background-color: #ECFDF5;
-            color: #059669;
-        }
-        .pill-danger {
-            background-color: #FEF2F2;
-            color: #DC2626;
-        }
-        .pill-blue {
-            background-color: #EFF6FF;
-            color: #2563EB;
-        }
-        .pill-purple {
-            background-color: #F5F3FF;
-            color: #7C3AED;
-        }
-
-        /* History Table Pill Buttons */
+        /* Compact horizontal action buttons inside table rows */
         div[data-testid="stHorizontalBlock"] button[key*="btn_view_"],
-        div[data-testid="stHorizontalBlock"] button[key*="btn_view_"] p {
-            background: #EFF6FF !important;
-            color: #2563EB !important;
-            border: 1px solid #BFDBFE !important;
-            border-radius: 8px !important;
-            font-weight: 600 !important;
-            font-size: 0.82rem !important;
-            min-height: 34px !important;
-            padding: 2px 10px !important;
-        }
-
         div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"],
-        div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"] p {
-            background: #ECFDF5 !important;
-            color: #059669 !important;
-            border: 1px solid #A7F3D0 !important;
-            border-radius: 8px !important;
-            font-weight: 600 !important;
-            font-size: 0.82rem !important;
-            min-height: 34px !important;
-            padding: 2px 10px !important;
-        }
-
         div[data-testid="stHorizontalBlock"] button[key*="del_sess_"],
-        div[data-testid="stHorizontalBlock"] button[key*="del_sess_"] p {
-            background: #FEF2F2 !important;
-            color: #DC2626 !important;
-            border: 1px solid #FECACA !important;
-            border-radius: 8px !important;
-            font-weight: 600 !important;
-            font-size: 0.82rem !important;
+        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"],
+        div[data-testid="stHorizontalBlock"] button[key*="btn_del_"] {{
             min-height: 34px !important;
-            padding: 2px 10px !important;
-        }
+            padding: 2px 12px !important;
+            font-size: .82rem !important;
+            border-radius: 9px !important;
+        }}
+        div[data-testid="stHorizontalBlock"] button[key*="btn_view_"],
+        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"] {{
+            background: {PRIMARY_SOFT} !important; border: 1px solid {PRIMARY_BORDER} !important;
+        }}
+        div[data-testid="stHorizontalBlock"] button[key*="btn_view_"] p,
+        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"] p {{ color: {PRIMARY} !important; }}
+        div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"] {{
+            background: {SUCCESS_SOFT} !important; border: 1px solid #A7F3D0 !important;
+        }}
+        div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"] p {{ color: {SUCCESS} !important; }}
+        div[data-testid="stHorizontalBlock"] button[key*="del_sess_"],
+        div[data-testid="stHorizontalBlock"] button[key*="btn_del_"] {{
+            background: {DANGER_SOFT} !important; border: 1px solid #FECACA !important;
+        }}
+        div[data-testid="stHorizontalBlock"] button[key*="del_sess_"] p,
+        div[data-testid="stHorizontalBlock"] button[key*="btn_del_"] p {{ color: {DANGER} !important; }}
 
-        /* Interactive Action Row */
-        .qa-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 12px 14px;
-            background: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 12px;
-            margin-bottom: 10px;
-            transition: all 0.18s ease;
-            cursor: pointer;
-        }
-        .qa-row:hover {
-            border-color: #CBD5E1;
-            background: #F8FAFC;
-            transform: translateX(2px);
-        }
-
-        </style>
-        """,
-        unsafe_allow_html=True
+        /* Responsive: tighten layout on small screens */
+        @media (max-width: 900px) {{
+            .block-container {{ padding: 1rem .9rem 2rem .9rem !important; }}
+            .attend-card {{ border-radius: 14px; }}
+        }}
+        </style>"""
     )
 
 
 def style_base_layout():
-    st.markdown(
-        """
-        <style>
+    """Auth screen: centered, calm, focused."""
+    st.html(
+        f"""<style>
+        {_core_css()}
 
-        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;800&display=swap');
-
-        /* Hide Streamlit default top bar */
-        #MainMenu, footer, header {
-            visibility: hidden;
-        }
-
-        /* Center content and limit width */
-        .block-container {
-            max-width: 920px;
+        .block-container {{
+            max-width: 940px !important;
             margin: auto;
-            padding-top: 2rem !important;
-        }
+            padding-top: 2.4rem !important;
+        }}
 
-        /* Typography */
-        h1 {
-            font-family: 'Outfit', sans-serif !important;
-            font-size: 2.5rem !important;
-            font-weight: 800 !important;
-            line-height: 1.15 !important;
-            margin-bottom: 0.5rem !important;
-            text-align: center;
-            color: #0F172A !important;
-        }
-
-        h2 {
-            font-family: 'Outfit', sans-serif !important;
-            font-size: 1.75rem !important;
-            font-weight: 700 !important;
-            line-height: 1.2 !important;
-            color: #1E293B !important;
-            margin-bottom: 0.5rem !important;
-        }
-
-        h3, h4 {
-            font-family: 'Outfit', sans-serif !important;
-            color: #1E293B !important;
-            font-weight: 600 !important;
-        }
-
-        p, label {
-            font-family: 'Outfit', sans-serif !important;
-            color: #334155;
-        }
-
-        /* Clean modern inputs */
-        input {
-            border-radius: 0.75rem !important;
-            border: 1.5px solid #CBD5E1 !important;
-            padding: 0.65rem 0.9rem !important;
-            font-size: 0.95rem !important;
-            background-color: #FFFFFF !important;
-            color: #0F172A !important;
-        }
-
-        input:focus {
-            border-color: #7C3AED !important;
-            box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15) !important;
-        }
-
-        /* Make inputs less stretched */
-        div[data-baseweb="input"] {
-            max-width: 100%;
-            border-radius: 0.75rem !important;
-        }
-
-        /* Improve spacing */
-        div[data-testid="stTextInput"] {
-            margin-bottom: 0.8rem;
-        }
-
-        /* ================= HIGH-QUALITY BUTTON STYLING ================= */
-
-        /* Allow button wrapper to stretch */
-        div[data-testid="stButton"],
-        div[data-testid="stDownloadButton"] {
-            width: 100%;
-        }
-
-        /* Base button container */
-        button, 
-        button[data-testid="baseButton-primary"], 
-        button[data-testid="baseButton-secondary"], 
-        button[data-testid="baseButton-tertiary"] {
-            border-radius: 14px !important;
-            min-height: 48px !important;
-            padding: 0.65rem 1.6rem !important;
-            font-family: 'Outfit', sans-serif !important;
-            font-weight: 600 !important;
-            font-size: 0.95rem !important;
-            letter-spacing: 0.3px !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            gap: 8px !important;
-            cursor: pointer !important;
-            border: none !important;
-            outline: none !important;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
-        }
-
-        /* Ensure button text renders crisp white for primary & secondary */
-        button p, 
-        button[data-testid="baseButton-primary"] p, 
-        button[data-testid="baseButton-secondary"] p,
-        button div[data-testid="stMarkdownContainer"] p,
-        button span:not([data-testid="stIconMaterial"]) {
-            color: #FFFFFF !important;
-            font-family: 'Outfit', sans-serif !important;
-            font-weight: 600 !important;
-            font-size: 0.95rem !important;
-            margin: 0 !important;
-        }
-
-        /* Primary Button (Electric Blue to Purple gradient) */
-        button, 
-        button[kind="primary"], 
-        button[data-testid="baseButton-primary"] {
-            background: linear-gradient(135deg, #0284C7 0%, #2563EB 40%, #7C3AED 100%) !important;
-            border: 1px solid rgba(255, 255, 255, 0.18) !important;
-            box-shadow: 0 4px 14px -2px rgba(37, 99, 235, 0.4), 0 2px 6px -1px rgba(124, 58, 237, 0.25) !important;
-        }
-
-        button:hover, 
-        button[kind="primary"]:hover, 
-        button[data-testid="baseButton-primary"]:hover {
-            background: linear-gradient(135deg, #0369A1 0%, #1D4ED8 40%, #6D28D9 100%) !important;
-            transform: translateY(-2px) !important;
-            box-shadow: 0 8px 22px -2px rgba(37, 99, 235, 0.5), 0 4px 12px -2px rgba(124, 58, 237, 0.35) !important;
-        }
-
-        button:active, 
-        button[kind="primary"]:active, 
-        button[data-testid="baseButton-primary"]:active {
-            transform: translateY(0) scale(0.99) !important;
-        }
-
-        /* Secondary Button (Indigo to Violet gradient) */
-        button[kind="secondary"], 
-        button[data-testid="baseButton-secondary"] {
-            background: linear-gradient(135deg, #6366F1 0%, #7C3AED 100%) !important;
-            border: 1px solid rgba(255, 255, 255, 0.18) !important;
-            box-shadow: 0 4px 14px -2px rgba(99, 102, 241, 0.35), 0 2px 6px -1px rgba(124, 58, 237, 0.25) !important;
-        }
-
-        button[kind="secondary"]:hover, 
-        button[data-testid="baseButton-secondary"]:hover {
-            background: linear-gradient(135deg, #4F46E5 0%, #6D28D9 100%) !important;
-            transform: translateY(-2px) !important;
-            box-shadow: 0 8px 22px -2px rgba(99, 102, 241, 0.45), 0 4px 12px -2px rgba(124, 58, 237, 0.35) !important;
-        }
-
-        button[kind="secondary"]:active, 
-        button[data-testid="baseButton-secondary"]:active {
-            transform: translateY(0) scale(0.99) !important;
-        }
-
-        /* Tertiary Button (Clean elevated neutral) */
-        button[kind="tertiary"], 
-        button[data-testid="baseButton-tertiary"] {
-            background: #FFFFFF !important;
-            border: 1.5px solid #E2E8F0 !important;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05) !important;
-        }
-
-        button[kind="tertiary"] p,
-        button[data-testid="baseButton-tertiary"] p,
-        button[kind="tertiary"] div[data-testid="stMarkdownContainer"] p {
-            color: #475569 !important;
-            font-weight: 600 !important;
-        }
-
-        button[kind="tertiary"]:hover, 
-        button[data-testid="baseButton-tertiary"]:hover {
-            background: #F8FAFC !important;
-            border-color: #CBD5E1 !important;
-            transform: translateY(-1px) !important;
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06) !important;
-        }
-
-        button[kind="tertiary"]:hover p,
-        button[data-testid="baseButton-tertiary"]:hover p {
-            color: #0F172A !important;
-        }
-
-        /* Better divider spacing */
-        hr {
-            margin-top: 1.2rem;
-            margin-bottom: 1.2rem;
-            border-color: #E2E8F0 !important;
-            opacity: 0.6;
-        }
-
-        /* Streamlit Tabs active accent */
-        div[data-testid="stTabs"] button[aria-selected="true"] {
-            color: #7C3AED !important;
-            border-bottom-color: #7C3AED !important;
-        }
-
-        </style>
-        """,
-        unsafe_allow_html=True
+        button[kind="primary"] {{ min-height: 48px !important; }}
+        @media (max-width: 640px) {{
+            .block-container {{ padding: 1rem .9rem 2rem .9rem !important; }}
+        }}
+        </style>"""
     )
+
+
+# ==================== HTML HELPERS ====================
+
+def page_header(title, subtitle="", badge=""):
+    """Consistent page title block used on every screen."""
+    badge_html = (
+        f'<span style="font-size:.72rem;font-weight:700;color:{PRIMARY};'
+        f'background:{PRIMARY_SOFT};border:1px solid {PRIMARY_BORDER};'
+        f'border-radius:9999px;padding:3px 10px;letter-spacing:.5px;'
+        f'text-transform:uppercase;margin-bottom:8px;display:inline-block;">{badge}</span>'
+        if badge else ""
+    )
+    st.html(
+        f"""
+        <div style="margin: 4px 0 6px 0;">
+            {badge_html}
+            <h1 style="font-size: clamp(1.55rem, 3vw, 2.05rem); font-weight: 800; color: {TEXT};
+                       margin: 0; text-align: left; line-height: 1.15;">{title}</h1>
+            <p style="font-size: .92rem; color: {TEXT_MUTED}; margin: 6px 0 0 0;">{subtitle}</p>
+        </div>
+        """
+    )
+
+
+def stat_card(icon, label, value, sub="", tone="blue"):
+    """KPI metric card (used across dashboard / students / reports)."""
+    tones = {
+        "blue": (PRIMARY_SOFT, PRIMARY),
+        "green": (SUCCESS_SOFT, SUCCESS),
+        "red": (DANGER_SOFT, DANGER),
+        "violet": (VIOLET_SOFT, VIOLET),
+        "amber": (WARN_SOFT, WARN),
+    }
+    bg, fg = tones.get(tone, tones["blue"])
+    sub_html = f'<div style="font-size:.8rem;color:{TEXT_MUTED};margin-top:2px;">{sub}</div>' if sub else ""
+    return f"""
+    <div class="attend-card" style="padding:20px 22px;height:100%;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div style="width:40px;height:40px;border-radius:12px;background:{bg};color:{fg};
+                        display:flex;align-items:center;justify-content:center;font-size:1.2rem;">{icon}</div>
+            <span style="font-size:.72rem;color:{TEXT_FAINT};font-weight:600;
+                         text-transform:uppercase;letter-spacing:.5px;">{label}</span>
+        </div>
+        <div style="font-size:2.05rem;font-weight:800;color:{TEXT};line-height:1.1;">{value}</div>
+        <div style="font-size:.92rem;font-weight:600;color:{TEXT_BODY};margin-top:4px;">{label.split('·')[0].strip()}</div>
+        {sub_html}
+    </div>
+    """
+
+
+def pill(text, tone="blue"):
+    tones = {
+        "blue": (PRIMARY_SOFT, PRIMARY),
+        "green": (SUCCESS_SOFT, SUCCESS),
+        "red": (DANGER_SOFT, DANGER),
+        "amber": (WARN_SOFT, WARN),
+        "violet": (VIOLET_SOFT, VIOLET),
+        "slate": ("#F1F5F9", TEXT_BODY),
+    }
+    bg, fg = tones.get(tone, tones["blue"])
+    return (
+        f'<span style="background:{bg};color:{fg};border-radius:9999px;'
+        f'padding:4px 12px;font-weight:600;font-size:.78rem;display:inline-block;">{text}</span>'
+    )
+
+
+def avatar_html(name, size=38):
+    clean = str(name).strip()
+    initials = "".join([p[0].upper() for p in clean.split()[:2]]) or "ST"
+    palette = [
+        (PRIMARY_SOFT, PRIMARY),
+        (SUCCESS_SOFT, SUCCESS),
+        (VIOLET_SOFT, VIOLET),
+        (WARN_SOFT, WARN),
+        ("#FDF2F8", "#DB2777"),
+    ]
+    bg, fg = palette[abs(hash(clean)) % len(palette)]
+    return (
+        f'<div style="width:{size}px;height:{size}px;border-radius:50%;background:{bg};'
+        f'color:{fg};font-weight:700;font-size:{size*0.36:.0f}px;display:flex;'
+        f'align-items:center;justify-content:center;border:1.5px solid {fg}30;flex-shrink:0;">'
+        f'{initials}</div>'
+    )
+
+
+def info_banner(html):
+    st.html(f'<div class="attend-card" style="padding:16px 20px;">{html}</div>')
+
+
+def empty_state(icon, title, subtitle):
+    st.html(
+        f"""
+        <div class="attend-card" style="padding:44px 20px;text-align:center;">
+            <div style="font-size:2rem;margin-bottom:8px;">{icon}</div>
+            <div style="font-size:1.08rem;font-weight:700;color:{TEXT};">{title}</div>
+            <div style="font-size:.88rem;color:{TEXT_MUTED};margin-top:4px;">{subtitle}</div>
+        </div>
+        """
+    )
+
+
+def table_header(columns, flexes):
+    """Styled table header row (flex-based, matches custom row markup)."""
+    cells = "".join(
+        f'<div style="flex:{f};{"text-align:right" if i == len(columns) - 1 else ""};">{c}</div>'
+        for i, (c, f) in enumerate(zip(columns, flexes))
+    )
+    st.html(
+        f"""
+        <div class="attend-card" style="padding:10px 20px;">
+            <div style="display:flex;align-items:center;padding:10px 0;border-bottom:1px solid #F1F5F9;
+                        font-size:.78rem;font-weight:700;color:{TEXT_MUTED};text-transform:uppercase;
+                        letter-spacing:.5px;">{cells}</div>
+        </div>
+        """
+    )
+
+
+def row_divider():
+    st.html("<hr style='margin:0;border:none;border-top:1px solid #F1F5F9;' />")

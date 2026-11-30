@@ -1,4 +1,5 @@
 from src.database.config import supabase
+from src.utils.embedding_format import parse_embedding_payload, is_legacy_embedding
 import bcrypt
 
 def hash_pass(password):
@@ -40,18 +41,30 @@ def get_all_students():
         print(f"Error fetching students from Supabase: {e}")
         return []
 
-def create_student(name, face_embedding=None, voice_embedding=None):
+def create_student(name, face_embedding=None):
+    """Creates a student. face_embedding is the JSONB payload produced by
+    build_embedding_payload() (512D ArcFace) or None for a face-less record."""
     if not supabase:
         return []
     try:
         data = {'name': name, 'face_embedding': face_embedding}
-        if voice_embedding is not None:
-            data['voice_embedding'] = voice_embedding
         response = (supabase.table('students').insert(data).execute())
         return response.data
     except Exception as e:
         print(f"Error creating student in Supabase: {e}")
         raise e
+
+
+def update_student_face_embeddings(student_id, embedding_payload):
+    """Re-enrolls a student's face with a new 512D embedding payload (JSONB)."""
+    if not supabase or not student_id:
+        return False
+    try:
+        supabase.table('students').update({'face_embedding': embedding_payload}).eq('student_id', student_id).execute()
+        return True
+    except Exception as e:
+        print(f"Error updating student face embeddings: {e}")
+        return False
 
 # ================= CLASS MANAGEMENT =================
 
@@ -388,13 +401,24 @@ def get_class_enrolled_students(class_id):
         stu_id = student.get('student_id') or r.get('student_id')
         name = student.get('name', 'Unknown')
         roll_no = r.get('roll_no') or student.get('roll_no') or str(stu_id)
-        has_face = student.get('face_embedding') is not None
+
+        emb_payload = student.get('face_embedding')
+        if emb_payload is None:
+            emb_status = 'missing'          # no face photos yet
+        elif is_legacy_embedding(emb_payload):
+            emb_status = 'legacy'           # dlib 128D — needs re-enrollment
+        elif parse_embedding_payload(emb_payload):
+            emb_status = 'ok'               # valid 512D ArcFace payload
+        else:
+            emb_status = 'invalid'          # malformed payload
 
         results.append({
             'student_id': stu_id,
             'name': name,
             'roll_no': str(roll_no),
-            'has_face': has_face,
+            'has_face': emb_status in ('ok', 'legacy'),
+            'embedding_status': emb_status,
+            'face_embedding': emb_payload,
             'enrollment_id': r.get('id')
         })
 
@@ -467,7 +491,8 @@ def get_student_attendance(student_id):
 def create_attendance(logs):
     """
     Inserts attendance logs, ensuring complete backward and forward compatibility
-    with class_id and legacy subject_id schemas.
+    with class_id and legacy subject_id schemas. Duplicate rows for the same
+    student within one submission are dropped (one attendance entry per student).
     """
     if not supabase or not logs:
         return []
@@ -475,10 +500,15 @@ def create_attendance(logs):
     # Prepare exact column variants (mutually exclusive so extra columns never cause PGRST204)
     logs_class = []
     logs_subject = []
+    seen_students = set()
 
     for l in logs:
-        cid = l.get('class_id') or l.get('subject_id')
         sid = l.get('student_id')
+        if sid in seen_students:   # prevent duplicate attendance per student
+            continue
+        seen_students.add(sid)
+
+        cid = l.get('class_id') or l.get('subject_id')
         ts = l.get('timestamp')
         present = bool(l.get('is_present', False))
 
@@ -644,6 +674,7 @@ def get_all_students_for_teacher(teacher_id):
                     'division_letter': div_letter,
                     'class_badge': class_badge,
                     'has_face': bool(s.get('has_face')),
+                    'embedding_status': s.get('embedding_status', 'missing'),
                     'enrollment_id': s.get('enrollment_id')
                 })
 
