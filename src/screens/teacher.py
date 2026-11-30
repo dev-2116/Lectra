@@ -1,8 +1,8 @@
 """
-Lectra Teacher Portal — all screens.
+શ્રી ભીલવણ પ્રાથમિક શાળા — શિક્ષક પોર્ટલ (બધી સ્ક્રીન્સ).
 
-Pages: Dashboard, Students, Take Attendance (multi-photo AI recognition with
-manual verification queue), Reports & History. Auth screen included.
+વિભાગો: ડેશબોર્ડ, વિદ્યાર્થીઓ, હાજરી પૂરો (AI ફેસ રેકગ્નિશન + મેન્યુઅલ વેરિફિકેશન),
+અહેવાલ અને ઇતિહાસ. લૉગઇન અને નોંધણી સ્ક્રીન સમાવિષ્ટ.
 """
 
 import time
@@ -31,6 +31,7 @@ from src.database.db import (
     delete_attendance_session,
     update_student_details,
     update_student_face_embeddings,
+    get_database_status,
 )
 from src.ui.base_layout import (
     style_dashboard_layout,
@@ -50,7 +51,7 @@ from src.ui.base_layout import (
     PRIMARY_SOFT,
     PRIMARY_BORDER,
 )
-from src.components.header import _get_logo_b64, header_home
+from src.components.header import header_home
 from src.pipelines.face_pipeline import (
     run_session_analysis,
     extract_enrollment_embeddings,
@@ -89,8 +90,8 @@ def teacher_screen():
 def _init_session_state():
     defaults = {
         'active_nav': 'dashboard',
-        'selected_standard': 'Class 10',
-        'selected_division': 'Division A',
+        'selected_standard': 'ધોરણ 1',
+        'selected_division': 'વર્ગ અ',
         'att_session': None,
         'att_decisions': {},
         'att_editor_version': 0,
@@ -113,18 +114,19 @@ def _get_teacher_standards_and_divisions(teacher_id):
         divisions_set.add(div)
 
     if not standards_set:
-        standards_set = {'Class 10', 'Class 9', 'Class 8', 'Class 7'}
+        standards_set = {'ધોરણ 1', 'ધોરણ 2', 'ધોરણ 3', 'ધોરણ 4', 'ધોરણ 5', 'ધોરણ 6', 'ધોરણ 7', 'ધોરણ 8'}
     if not divisions_set:
-        divisions_set = {'Division A', 'Division B'}
+        divisions_set = {'વર્ગ અ', 'વર્ગ બ'}
 
     def std_sort(s):
         try:
-            return int(''.join(filter(str.isdigit, s)))
+            digits = ''.join(filter(str.isdigit, s))
+            return int(digits) if digits else 999
         except Exception:
             return 999
 
     return (
-        sorted(list(standards_set), key=std_sort, reverse=True),
+        sorted(list(standards_set), key=std_sort),
         sorted(list(divisions_set)),
         classes,
     )
@@ -143,8 +145,8 @@ def _resolve_or_create_class_id(teacher_id, standard, division):
     clean_std_name = str(standard).strip()
     clean_div_name = str(division).strip()
     div_let = get_division_letter(clean_div_name)
-    std_num = ''.join(filter(str.isdigit, clean_std_name)) or '10'
-    auto_code = f"C{std_num}{div_let}{uuid.uuid4().hex[:3]}".upper()
+    std_num = ''.join(filter(str.isdigit, clean_std_name)) or '1'
+    auto_code = f"STD{std_num}{div_let}{uuid.uuid4().hex[:3]}".upper()
     auto_name = f"{clean_std_name} — {clean_div_name}"
 
     try:
@@ -160,22 +162,24 @@ def _resolve_or_create_class_id(teacher_id, standard, division):
 # ================= SIDEBAR =================
 
 def _render_sidebar():
-    logo_b64 = _get_logo_b64()
-    logo_src = f"data:image/png;base64,{logo_b64}" if logo_b64 else "logo.png"
     teacher = st.session_state.get('teacher_data', {})
 
     with st.sidebar:
         st.html(
             f"""
             <div style="display:flex; align-items:center; gap:12px; padding:4px 2px 18px 2px;">
-                <div style="background:#020618; padding:7px 12px; border-radius:13px;
-                            border:1px solid rgba(21,93,252,.35); display:flex;
-                            align-items:center; justify-content:center;">
-                    <img src="{logo_src}" height="30px" style="object-fit:contain;">
+                <div style="background:#155DFC; color:white; width:44px; height:44px; border-radius:13px;
+                            display:flex; align-items:center; justify-content:center; font-size:1.5rem;
+                            box-shadow:0 3px 10px rgba(21,93,252,.25); flex-shrink:0;">
+                    🏫
                 </div>
                 <div>
-                    <div style="font-size:1.25rem; font-weight:800; color:{PRIMARY}; letter-spacing:.5px;">LECTRA</div>
-                    <div style="font-size:.76rem; color:{TEXT_MUTED}; font-weight:600;">Smart Attendance</div>
+                    <div style="font-size:1.02rem; font-weight:800; color:{PRIMARY}; line-height:1.2;">
+                        શ્રી ભીલવણ પ્રાથમિક શાળા
+                    </div>
+                    <div style="font-size:.76rem; color:{TEXT_MUTED}; font-weight:600;">
+                        સ્માર્ટ હાજરી પત્રક
+                    </div>
                 </div>
             </div>
             """
@@ -183,10 +187,10 @@ def _render_sidebar():
 
         curr = st.session_state.active_nav
         nav_items = [
-            ("Dashboard", "dashboard", "📊"),
-            ("Students", "students", "👥"),
-            ("Take Attendance", "attendance", "📸"),
-            ("Reports & History", "history", "🕒"),
+            ("ડેશબોર્ડ", "dashboard", "📊"),
+            ("વિદ્યાર્થીઓ", "students", "👥"),
+            ("હાજરી પૂરો", "attendance", "📸"),
+            ("અહેવાલ અને ઇતિહાસ", "history", "🕒"),
         ]
         for label, key, icon in nav_items:
             if st.button(f"{icon}  {label}", key=f"nav_{key}",
@@ -196,22 +200,22 @@ def _render_sidebar():
 
         st.divider()
 
-        if st.button("⚙️  Settings", key="nav_settings", width="stretch"):
+        if st.button("⚙️  સેટિંગ્સ", key="nav_settings", width="stretch"):
             school_settings_dialog()
-        if st.button("🚪  Logout", key="nav_logout", width="stretch"):
+        if st.button("🚪  લૉગઆઉટ", key="nav_logout", width="stretch"):
             st.session_state.is_logged_in = False
             st.session_state.pop('teacher_data', None)
             st.session_state.pop('active_nav', None)
-            st.toast("Signed out", icon="👋")
+            st.toast("સફળતાપૂર્વક લૉગઆઉટ થયા", icon="👋")
             st.rerun()
 
         st.divider()
         st.html(
             f"""
             <div style="display:flex; align-items:center; gap:10px;">
-                {avatar_html(teacher.get('name', 'Teacher'), 34)}
+                {avatar_html(teacher.get('name', 'શિક્ષક'), 34)}
                 <div>
-                    <div style="font-size:.85rem; font-weight:700; color:{TEXT};">{teacher.get('name', 'Teacher')}</div>
+                    <div style="font-size:.85rem; font-weight:700; color:{TEXT};">{teacher.get('name', 'શિક્ષક')}</div>
                     <div style="font-size:.72rem; color:{TEXT_MUTED};">{teacher.get('username', '')}</div>
                 </div>
             </div>
@@ -222,7 +226,7 @@ def _render_sidebar():
 # ================= PAGE 1: DASHBOARD =================
 
 def _class_daily_stats(class_id, all_sessions):
-    """Latest session stats + recent sessions for the selected class."""
+    """તાજેતરના સત્રના આંકડા અને પસંદ કરેલ વર્ગના અગાઉના સત્રો."""
     today_prefix = datetime.now().strftime("%Y-%m-%d")
     class_sessions = [s for s in all_sessions if s['class_id'] == class_id]
     today_sessions = [s for s in class_sessions if s['timestamp_raw'].startswith(today_prefix)]
@@ -243,7 +247,7 @@ def view_dashboard():
     teacher_id = teacher.get('teacher_id')
 
     hour = datetime.now().hour
-    greeting_time = "Good Morning" if hour < 12 else ("Good Afternoon" if hour < 17 else "Good Evening")
+    greeting_time = "સુપ્રભાત" if hour < 12 else ("શુભ બપોર" if hour < 17 else "શુભ સાંજ")
 
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
@@ -252,9 +256,9 @@ def view_dashboard():
         st.html(
             f"""
             <div>
-                <span style="font-size:.8rem;font-weight:600;color:{TEXT_MUTED};letter-spacing:.3px;">Teacher Portal</span>
-                <h1 style="font-size:2rem;font-weight:800;color:{TEXT};margin:2px 0;">{greeting_time}, {teacher.get('name', 'Teacher')} 👋</h1>
-                <p style="font-size:.92rem;color:{TEXT_MUTED};margin:0;">Here's what's happening with your classroom today.</p>
+                <span style="font-size:.8rem;font-weight:600;color:{TEXT_MUTED};letter-spacing:.3px;">શિક્ષક પોર્ટલ</span>
+                <h1 style="font-size:2rem;font-weight:800;color:{TEXT};margin:2px 0;">{greeting_time}, {teacher.get('name', 'શિક્ષક')} 👋</h1>
+                <p style="font-size:.92rem;color:{TEXT_MUTED};margin:0;">આજે તમારા વર્ગખંડની હાજરી વિગતો અહીં જુઓ.</p>
             </div>
             """
         )
@@ -263,15 +267,15 @@ def view_dashboard():
         with c_std:
             std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
             st.session_state.selected_standard = st.selectbox(
-                "Standard / Class", options=standards, index=std_idx,
+                "ધોરણ", options=standards, index=std_idx,
                 label_visibility="collapsed", key="dash_std")
         with c_div:
             div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
             st.session_state.selected_division = st.selectbox(
-                "Division", options=divisions, index=div_idx,
+                "વર્ગ / વિભાગ", options=divisions, index=div_idx,
                 label_visibility="collapsed", key="dash_div")
         with c_ref:
-            if st.button("🔄 Refresh", key="dash_btn_ref", width="stretch"):
+            if st.button("🔄 રીફ્રેશ", key="dash_btn_ref", width="stretch"):
                 st.rerun()
 
     st.write("")
@@ -291,12 +295,12 @@ def view_dashboard():
                     padding:16px 24px; display:flex; justify-content:space-between; align-items:center;">
             <div>
                 <div style="font-size:.72rem;font-weight:700;color:{PRIMARY};letter-spacing:.6px;text-transform:uppercase;">
-                    Selected Classroom</div>
+                    પસંદ કરેલ વર્ગ</div>
                 <div style="font-size:1.3rem;font-weight:800;color:{TEXT};">
                     {st.session_state.selected_standard} — {st.session_state.selected_division}</div>
             </div>
             <div style="text-align:right;">
-                <div style="font-size:.76rem;font-weight:600;color:{PRIMARY};">Students</div>
+                <div style="font-size:.76rem;font-weight:600;color:{PRIMARY};">વિદ્યાર્થીઓ</div>
                 <div style="font-size:1.7rem;font-weight:800;color:{TEXT};line-height:1;">{total_class_students}</div>
             </div>
         </div>
@@ -307,13 +311,13 @@ def view_dashboard():
     # KPI cards
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.html(stat_card("👥", "Registered", total_class_students, "In this classroom", "blue"))
+        st.html(stat_card("👥", "કુલ નોંધાયેલ", total_class_students, "આ વર્ગખંડમાં", "blue"))
     with k2:
-        st.html(stat_card("✅", "Present Today", present_today, f"{total_today} records", "green"))
+        st.html(stat_card("✅", "આજે હાજર", present_today, f"{total_today} કુલમાંથી", "green"))
     with k3:
-        st.html(stat_card("👤", "Absent Today", max(total_today - present_today, 0), "Latest session", "red"))
+        st.html(stat_card("👤", "આજે ગેરહાજર", max(total_today - present_today, 0), "છેલ્લા તાસની હાજરી", "red"))
     with k4:
-        st.html(stat_card("🎯", "Attendance Rate", f"{rate_today}%", "Today's session", "violet"))
+        st.html(stat_card("🎯", "હાજરી ટકાવારી", f"{rate_today}%", "આજના તાસની", "violet"))
 
     st.write("")
 
@@ -324,57 +328,56 @@ def view_dashboard():
         missing = [s for s in problem_students if s.get('embedding_status') != 'legacy']
         bits = []
         if legacy:
-            bits.append(f"**{len(legacy)}** with old 128D face data that must be re-enrolled")
+            bits.append(f"**{len(legacy)}** વિદ્યાર્થીઓનો જૂનો ફેસ ડેટા છે")
         if missing:
-            bits.append(f"**{len(missing)}** without usable face photos")
+            bits.append(f"**{len(missing)}** વિદ્યાર્થીઓનો ફેસ ફોટો નથી")
         st.warning(
-            "⚠️ Face enrollment incomplete: " + " and ".join(bits) +
-            ". These students cannot be auto-recognized. ",
+            "⚠️ ચહેરાની નોંધણી અધૂરી છે: " + " અને ".join(bits) +
+            ". આ વિદ્યાર્થીઓની AI દ્વારા આપોઆપ હાજરી પુરાશે નહીં.",
             icon="🧠",
         )
-        if st.button("Open Students page to fix", key="dash_fix_faces", type="secondary"):
+        if st.button("સુધારવા માટે વિદ્યાર્થી પેજ ખોલો", key="dash_fix_faces", type="secondary"):
             st.session_state.active_nav = "students"
             st.rerun()
 
     # Attendance trend chart + quick actions
     col_chart, col_qa = st.columns([1.5, 1.0])
     with col_chart:
-        st.html(f"<h3 style='margin:0 0 4px 0;'>Attendance Trend — {st.session_state.selected_standard} {st.session_state.selected_division}</h3>")
-        st.caption("Rate per session (most recent 12)")
+        st.html(f"<h3 style='margin:0 0 4px 0;'>હાજરી ટ્રેન્ડ — {st.session_state.selected_standard} {st.session_state.selected_division}</h3>")
+        st.caption("પ્રત્યેક તાસ મુજબ ટકાવારી (છેલ્લા 12)")
         if class_sessions:
             recent = sorted(class_sessions, key=lambda s: s['timestamp_raw'])[-12:]
             trend = pd.DataFrame({
-                "Rate (%)": [round(s['present_count'] / s['total_count'] * 100, 1) if s['total_count'] else 0 for s in recent],
+                "હાજરી (%)": [round(s['present_count'] / s['total_count'] * 100, 1) if s['total_count'] else 0 for s in recent],
             }, index=[f"{s['date_str']}\n{s['time_str']}" for s in recent])
             st.bar_chart(trend, color=PRIMARY, height=280)
         else:
-            empty_state("📈", "No sessions yet", "Take your first attendance to see the trend.")
+            empty_state("📈", "હજુ સુધી કોઈ હાજરી લેવાઈ નથી", "ટ્રેન્ડ જોવા માટે પ્રથમ હાજરી પૂરો.")
 
     with col_qa:
-        st.html("<h3 style='margin:0 0 4px 0;'>Quick Actions</h3>")
+        st.html("<h3 style='margin:0 0 4px 0;'>ઝડપી ક્રિયાઓ</h3>")
         with st.container(border=True):
             st.html(
                 f"""
                 <div style="width:42px;height:42px;border-radius:12px;background:{PRIMARY_SOFT};color:{PRIMARY};
                             display:flex;align-items:center;justify-content:center;font-size:1.25rem;
                             margin-bottom:10px;">📸</div>
-                <div style="font-size:1.05rem;font-weight:700;color:{TEXT};margin-bottom:6px;">AI Attendance</div>
+                <div style="font-size:1.05rem;font-weight:700;color:{TEXT};margin-bottom:6px;">AI સ્માર્ટ હાજરી</div>
                 <div style="font-size:.86rem;color:{TEXT_MUTED};line-height:1.5;margin-bottom:16px;">
-                    Upload 3–5 classroom photos. SCRFD + ArcFace recognize enrolled students
-                    automatically; uncertain matches go to manual review.</div>
+                    વર્ગખંડના 3–5 ફોટા અપલોડ કરો. AI સિસ્ટમ આપોઆપ હાજર વિદ્યાર્થીઓની ઓળખ કરશે; અનિશ્ચિત ચહેરા મેન્યુઅલ ચકાસણી માટે જશે.</div>
                 """
             )
-            if st.button("Take Attendance  →", type="primary", key="dash_btn_take_att", width="stretch"):
+            if st.button("હાજરી પૂરો  →", type="primary", key="dash_btn_take_att", width="stretch"):
                 st.session_state.active_nav = "attendance"
                 st.rerun()
             st.write("")
-            if st.button("➕  Add New Student", key="dash_btn_quick_add", width="stretch",
-                         help="Register student details and face photos"):
+            if st.button("➕  નવો વિદ્યાર્થી ઉમેરો", key="dash_btn_quick_add", width="stretch",
+                         help="વિદ્યાર્થીની વિગત અને ફેસ ફોટા નોંધો"):
                 st.session_state.active_nav = "students"
                 st.session_state.show_add_student_dialog = True
                 st.rerun()
             st.write("")
-            if st.button("🕒  View Reports", key="dash_btn_quick_view", width="stretch"):
+            if st.button("🕒  અહેવાલ જુઓ", key="dash_btn_quick_view", width="stretch"):
                 st.session_state.active_nav = "history"
                 st.rerun()
 
@@ -391,9 +394,9 @@ def view_students():
 
     col_t1, col_t2 = st.columns([2.4, 1.1], vertical_alignment="center")
     with col_t1:
-        page_header("Students", "Register students, manage roll numbers and face enrollment.")
+        page_header("વિદ્યાર્થીઓ", "વિદ્યાર્થીઓની નોંધણી કરો, રોલ નંબર અને ફેસ આઈડી મેનેજ કરો.")
     with col_t2:
-        if st.button("➕ Add Student", type="primary", key="stu_btn_add_top", width="stretch"):
+        if st.button("➕ વિદ્યાર્થી ઉમેરો", type="primary", key="stu_btn_add_top", width="stretch"):
             add_student_dialog()
 
     st.write("")
@@ -406,19 +409,19 @@ def view_students():
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.html(stat_card("👥", "Total", total_students, "Across all classes", "blue"))
+        st.html(stat_card("👥", "કુલ વિદ્યાર્થી", total_students, "બધા વર્ગોમાં", "blue"))
     with k2:
-        st.html(stat_card("🧠", "Faces Ready", faces_ok, "512D ArcFace enrolled", "green"))
+        st.html(stat_card("🧠", "ફેસ આઈડી તૈયાર", faces_ok, "AI ઓળખ સક્ષમ", "green"))
     with k3:
-        st.html(stat_card("⚠️", "Needs Attention", needs_attention, "Re-enroll or add photo", "amber"))
+        st.html(stat_card("⚠️", "ધ્યાન આપવાની જરૂર", needs_attention, "ફોટો ઉમેરો/સુધારો", "amber"))
     with k4:
-        st.html(stat_card("🎓", "Classes", unique_classes, "Class divisions", "violet"))
+        st.html(stat_card("🎓", "કુલ વર્ગો", unique_classes, "વર્ગોની સંખ્યા", "violet"))
 
     st.write("")
 
     search_query = st.text_input(
-        "Search students",
-        placeholder="🔍  Search by name, roll number or class…",
+        "વિદ્યાર્થી શોધો",
+        placeholder="🔍  નામ, રોલ નંબર અથવા ધોરણ દ્વારા શોધો…",
         label_visibility="collapsed",
         key="stu_search_input",
     ).strip().lower()
@@ -438,40 +441,40 @@ def view_students():
     pending = st.session_state.get('confirm_delete')
     if pending:
         st.error(
-            f"Remove **{pending['name']}** (Roll {pending['roll_no']}) from "
-            f"**{pending['class_badge']}**? Their attendance history stays in the database.",
+            f"શું તમે ખરેખર **{pending['name']}** (રોલ નં {pending['roll_no']}) ને "
+            f"**{pending['class_badge']}** માંથી દૂર કરવા માંગો છો? તેમની હાજરીનો રેકોર્ડ સચવાયેલો રહેશે.",
             icon="🗑️",
         )
         cdy1, cdy2, _ = st.columns([1, 1, 2])
         with cdy1:
-            if st.button("Yes, remove", key="btn_confirm_del_yes", type="primary"):
+            if st.button("હા, દૂર કરો", key="btn_confirm_del_yes", type="primary"):
                 unenroll_student_from_class(pending['student_id'], pending['class_id'])
                 st.session_state.confirm_delete = None
-                st.toast(f"Removed {pending['name']} from class", icon="🗑️")
+                st.toast(f"{pending['name']} ને વર્ગમાંથી દૂર કર્યા", icon="🗑️")
                 st.rerun()
         with cdy2:
-            if st.button("Cancel", key="btn_confirm_del_no"):
+            if st.button("રદ કરો", key="btn_confirm_del_no"):
                 st.session_state.confirm_delete = None
                 st.rerun()
         st.write("")
 
     if not filtered_students:
-        empty_state("👥", "No students found",
-                    "Click <b>➕ Add Student</b> above to register your first student with Face ID.")
+        empty_state("👥", "કોઈ વિદ્યાર્થી મળ્યા નથી",
+                    "નવા વિદ્યાર્થીને ફેસ આઈડી સાથે ઉમેરવા માટે ઉપર <b>➕ વિદ્યાર્થી ઉમેરો</b> પર ક્લિક કરો.")
         return
 
-    table_header(["Student", "Roll No", "Class", "Face Status", "Actions"], [2.4, 1.0, 1.0, 1.4, 0.9])
+    table_header(["વિદ્યાર્થી", "રોલ નંબર", "ધોરણ / વર્ગ", "ફેસ આઈડી સ્ટેટસ", "ક્રિયાઓ"], [2.4, 1.0, 1.0, 1.4, 0.9])
 
     for s in filtered_students:
         emb_status = s.get('embedding_status', 'missing')
         if emb_status == 'ok':
-            status_pill = pill("Registered", "green")
+            status_pill = pill("નોંધાયેલ", "green")
         elif emb_status == 'legacy':
-            status_pill = pill("Re-enroll required", "red")
+            status_pill = pill("ફરી નોંધણી જરૂરી", "red")
         elif emb_status == 'invalid':
-            status_pill = pill("Invalid data", "red")
+            status_pill = pill("અમાન્ય ડેટા", "red")
         else:
-            status_pill = pill("No photo", "amber")
+            status_pill = pill("ફોટો નથી", "amber")
 
         with st.container():
             col_s, col_r, col_c, col_st, col_act = st.columns([2.4, 1.0, 1.0, 1.4, 0.9], vertical_alignment="center")
@@ -496,10 +499,10 @@ def view_students():
             with col_act:
                 ca1, ca2 = st.columns(2)
                 with ca1:
-                    if st.button("✏️", key=f"btn_edit_{s['student_id']}_{s['class_id']}", help="Edit student"):
+                    if st.button("✏️", key=f"btn_edit_{s['student_id']}_{s['class_id']}", help="વિગત સુધારો"):
                         edit_student_dialog(s)
                 with ca2:
-                    if st.button("🗑️", key=f"btn_del_{s['student_id']}_{s['class_id']}", help="Remove from class"):
+                    if st.button("🗑️", key=f"btn_del_{s['student_id']}_{s['class_id']}", help="વર્ગમાંથી દૂર કરો"):
                         st.session_state.confirm_delete = s
                         st.rerun()
             row_divider()
@@ -508,20 +511,20 @@ def view_students():
 # ================= STUDENT DIALOGS =================
 
 def _pick_student_images(prefix, allow_camera=True):
-    """Uploader/camera pair used by add & edit dialogs. Returns (list_of_PIL_images, labels)."""
+    """વિદ્યાર્થી ફેસ ફોટા માટે અપલોડર અને કેમેરા. Returns (list_of_PIL_images, labels)."""
     images, labels = [], []
     mode = st.radio(
-        "Face photos", ["Upload photos", "Use camera"] if allow_camera else ["Upload photos"],
+        "ફેસ ફોટા", ["ફોટો અપલોડ કરો", "કેમેરા વાપરો"] if allow_camera else ["ફોટો અપલોડ કરો"],
         horizontal=True, key=f"{prefix}_mode", label_visibility="collapsed",
     )
-    if mode == "Use camera":
-        cam = st.camera_input("Capture a clear, front-facing portrait", key=f"{prefix}_cam")
+    if mode == "કેમેરા વાપરો":
+        cam = st.camera_input("સ્પષ્ટ અને સામેથી દેખાતો ફોટો પાડો", key=f"{prefix}_cam")
         if cam:
             images = [cam]
-            labels = ["Camera capture"]
+            labels = ["કેમેરા ફોટો"]
     else:
         files = st.file_uploader(
-            f"Upload 1–{MAX_PHOTOS} clear face photos (3+ recommended — one per photo)",
+            f"1–{MAX_PHOTOS} સ્પષ્ટ ફેસ ફોટા અપલોડ કરો (3+ ફોટા ભલામણ કરેલ છે)",
             type=['jpg', 'jpeg', 'png'],
             accept_multiple_files=True,
             key=f"{prefix}_files",
@@ -530,37 +533,37 @@ def _pick_student_images(prefix, allow_camera=True):
             images = files[:MAX_PHOTOS]
             labels = [f.name for f in images]
         if files and len(files) > MAX_PHOTOS:
-            st.warning(f"Only the first {MAX_PHOTOS} photos will be used.", icon="⚠️")
+            st.warning(f"માત્ર પ્રથમ {MAX_PHOTOS} ફોટા જ લેવામાં આવશે.", icon="⚠️")
     return images, labels
 
 
-@st.dialog("➕ Add New Student")
+@st.dialog("➕ નવો વિદ્યાર્થી ઉમેરો")
 def add_student_dialog():
     teacher = st.session_state.teacher_data
     teacher_id = teacher.get('teacher_id')
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
-    name = st.text_input("Full Name", placeholder="e.g. Rajput Ayushi", key="dlg_add_name")
-    roll = st.text_input("Roll Number", placeholder="e.g. 25", key="dlg_add_roll")
+    name = st.text_input("વિદ્યાર્થીનું પૂરું નામ", placeholder="દા.ત. રજપૂત આયુષી", key="dlg_add_name")
+    roll = st.text_input("રોલ નંબર", placeholder="દા.ત. 1", key="dlg_add_roll")
 
     c1, c2 = st.columns(2)
     with c1:
-        sel_std = st.selectbox("Standard / Class", options=standards, key="dlg_add_std")
+        sel_std = st.selectbox("ધોરણ", options=standards, key="dlg_add_std")
     with c2:
-        sel_div = st.selectbox("Division", options=divisions, key="dlg_add_div")
+        sel_div = st.selectbox("વર્ગ / વિભાગ", options=divisions, key="dlg_add_div")
 
-    st.caption("💡 Upload **3–5 photos** from slightly different angles/distance for best recognition accuracy.")
+    st.caption("💡 શ્રેષ્ઠ AI ઓળખ માટે અલગ-અલગ એંગલથી લીધેલા **3–5 ફોટા** અપલોડ કરો.")
     images, labels = _pick_student_images("dlg_add", allow_camera=True)
 
-    if st.button("Register Student", type="primary", width="stretch", key="dlg_btn_save_stu"):
+    if st.button("વિદ્યાર્થી નોંધણી કરો", type="primary", width="stretch", key="dlg_btn_save_stu"):
         if not name.strip():
-            st.error("Please enter the student's full name.")
+            st.error("કૃપા કરીને વિદ્યાર્થીનું પૂરું નામ દાખલ કરો.")
             return
         if not roll.strip():
-            st.error("Please enter a roll number.")
+            st.error("કૃપા કરીને રોલ નંબર દાખલ કરો.")
             return
         if not images:
-            st.error("Please provide at least one face photo.")
+            st.error("કૃપા કરીને ઓછામાં ઓછો એક ફેસ ફોટો આપો.")
             return
 
         try:
@@ -569,15 +572,15 @@ def add_student_dialog():
                 img = Image.open(f)
                 pil_images.append(np.array(ImageOps.exif_transpose(img).convert('RGB')))
 
-            with st.spinner("Extracting 512D face embeddings…"):
+            with st.spinner("ફેસ ફીચર્સ (Embeddings) સ્કેન થઈ રહ્યા છે…"):
                 embeddings, statuses = extract_enrollment_embeddings(pil_images)
 
             for st_ok in statuses:
                 if not st_ok['ok']:
-                    st.warning(f"Photo {st_ok['photo']}: {st_ok['reason']}", icon="⚠️")
+                    st.warning(f"ફોટો {st_ok['photo']}: {st_ok['reason']}", icon="⚠️")
 
             if not embeddings:
-                st.error("No usable face photo. Use a well-lit, front-facing portrait where the face is sharp and large.")
+                st.error("કોઈ સ્પષ્ટ ચહેરો મળ્યો નથી. કૃપા કરીને સારો પ્રકાશ અને સામે દેખાતો ચહેરો હોય તેવો ફોટો લો.")
                 return
 
             payload = build_embedding_payload(embeddings)
@@ -588,32 +591,32 @@ def add_student_dialog():
                 st.error(err)
                 return
 
-            st.success(f"Student '{name.strip()}' registered with {len(embeddings)} face photo(s)!")
+            st.success(f"વિદ્યાર્થી '{name.strip()}' {len(embeddings)} ફેસ ફોટા સાથે સફળતાપૂર્વક નોંધાયા!")
             time.sleep(0.9)
             st.rerun()
         except Exception as e:
-            st.error(f"Error registering student: {e}")
+            st.error(f"વિદ્યાર્થી નોંધણીમાં ભૂલ: {e}")
 
 
-@st.dialog("✏️ Edit Student")
+@st.dialog("✏️ વિદ્યાર્થી વિગત સુધારો")
 def edit_student_dialog(student):
-    st.write(f"Editing **{student['name']}** — Roll {student['roll_no']}, {student['class_badge']}")
+    st.write(f"વિગત સુધારો: **{student['name']}** — રોલ નં {student['roll_no']}, {student['class_badge']}")
 
-    new_name = st.text_input("Student Name", value=student['name'], key="edit_name_in")
-    new_roll = st.text_input("Roll Number", value=student['roll_no'], key="edit_roll_in")
+    new_name = st.text_input("વિદ્યાર્થીનું નામ", value=student['name'], key="edit_name_in")
+    new_roll = st.text_input("રોલ નંબર", value=student['roll_no'], key="edit_roll_in")
 
     emb_status = student.get('embedding_status', 'missing')
     if emb_status == 'legacy':
-        st.warning("This student still has old 128D face data. Re-enroll below to enable AI recognition.", icon="🧠")
+        st.warning("આ વિદ્યાર્થી પાસે જૂનો ફેસ ડેટા છે. AI ઓળખ સક્ષમ કરવા નીચે ફરી ફોટો અપલોડ કરો.", icon="🧠")
     elif emb_status == 'missing':
-        st.warning("No face photos yet — recognition will skip this student.", icon="🧠")
+        st.warning("હજુ સુધી કોઈ ફેસ ફોટો નથી — AI ઓળખ આ વિદ્યાર્થીને છોડી દેશે.", icon="🧠")
 
-    st.caption("Optionally upload new face photos to re-enroll (replaces existing face data).")
+    st.caption("નવા ફેસ ફોટા અપલોડ કરીને ફેસ ડેટા બદલી શકો છો (જૂનો ફેસ ડેટા બદલાઈ જશે).")
     images, _ = _pick_student_images("dlg_edit", allow_camera=False)
 
-    if st.button("Save Changes", type="primary", width="stretch", key="btn_save_edit_stu"):
+    if st.button("ફેરફારો સેવ કરો", type="primary", width="stretch", key="btn_save_edit_stu"):
         if not new_name.strip() or not new_roll.strip():
-            st.error("Name and Roll Number cannot be empty.")
+            st.error("નામ અને રોલ નંબર ખાલી ન હોઈ શકે.")
             return
         ok = update_student_details(
             student_id=student['student_id'],
@@ -622,7 +625,7 @@ def edit_student_dialog(student):
             class_id=student['class_id'],
         )
         if not ok:
-            st.error("Failed to update student.")
+            st.error("વિદ્યાર્થી અપડેટ કરવામાં નિષ્ફળ.")
             return
 
         if images:
@@ -631,17 +634,17 @@ def edit_student_dialog(student):
                 for f in images:
                     img = Image.open(f)
                     pil_images.append(np.array(ImageOps.exif_transpose(img).convert('RGB')))
-                with st.spinner("Extracting 512D face embeddings…"):
+                with st.spinner("ફેસ ફીચર્સ (Embeddings) સ્કેન થઈ રહ્યા છે…"):
                     embeddings, _ = extract_enrollment_embeddings(pil_images)
                 if not embeddings:
-                    st.error("No usable face in the new photos — face data left unchanged.")
+                    st.error("નવા ફોટામાં કોઈ ચહેરો મળ્યો નથી — જૂનો ફેસ ડેટા યથાવત રાખેલ છે.")
                     return
                 update_student_face_embeddings(student['student_id'], build_embedding_payload(embeddings))
-                st.success(f"Updated details and re-enrolled {len(embeddings)} face photo(s)!")
+                st.success(f"વિગત સાચવી લેવાઈ અને {len(embeddings)} ફેસ ફોટા સફળતાપૂર્વક અપડેટ થયા!")
             except Exception as e:
-                st.error(f"Details saved but face update failed: {e}")
+                st.error(f"વિગત સચવાઈ ગઈ પરંતુ ફેસ ડેટા અપડેટ ન થયો: {e}")
         else:
-            st.success("Student updated successfully!")
+            st.success("વિદ્યાર્થી વિગત સફળતાપૂર્વક સુધારી!")
         time.sleep(0.7)
         st.rerun()
 
@@ -651,34 +654,34 @@ def edit_student_dialog(student):
 def _analysis_metrics(result):
     m1, m2, m3, m4, m5 = st.columns(5)
     with m1:
-        st.html(stat_card("🖼️", "Photos Used", result['photos_processed'], "", "blue"))
+        st.html(stat_card("🖼️", "કુલ ફોટા", result['photos_processed'], "", "blue"))
     with m2:
-        st.html(stat_card("🙂", "Faces Detected", result['faces_detected'], "", "violet"))
+        st.html(stat_card("🙂", "ઓળખાયેલા ચહેરા", result['faces_detected'], "", "violet"))
     with m3:
-        st.html(stat_card("✅", "Auto Present", len(result['present']), "Confident match", "green"))
+        st.html(stat_card("✅", "આપોઆપ હાજર", len(result['present']), "ખાતરીપૂર્વક મેળ", "green"))
     with m4:
-        st.html(stat_card("🔍", "Needs Review", len(result['review']), "Verify manually", "amber"))
+        st.html(stat_card("🔍", "ચકાસણી જરૂરી", len(result['review']), "હાથથી પુષ્ટિ કરો", "amber"))
     with m5:
-        st.html(stat_card("❓", "Unmatched", len(result['unknown_faces']), "No enrolled match", "red"))
+        st.html(stat_card("❓", "અજાણ્યા ચહેરા", len(result['unknown_faces']), "નોંધાયેલા નથી", "red"))
 
 
 def _render_verification_queue(result):
-    """Uncertain matches: teacher confirms or ignores each one."""
+    """અનિશ્ચિત મેળ: શિક્ષક ફોટો જોઈને હાજર કે ગેરહાજર નક્કી કરે છે."""
     decisions = st.session_state.att_decisions
     enrolled = st.session_state.get('att_enrolled_students', [])
     name_by_id = {s['student_id']: s['name'] for s in enrolled}
     roll_by_id = {s['student_id']: s['roll_no'] for s in enrolled}
 
     st.write("")
-    st.html("<h3 style='margin:0 0 2px 0;'>🔍 Manual Verification Queue</h3>")
+    st.html("<h3 style='margin:0 0 2px 0;'>🔍 મેન્યુઅલ ચકાસણી કતાર</h3>")
     st.caption(
-        f"Faces that matched between similarity {REVIEW_SIMILARITY} and {CONFIDENT_SIMILARITY} "
-        "(cosine). Confirm only when you can visually recognize the student — accuracy first."
+        f"જે ચહેરાઓમાં સમાનતા {REVIEW_SIMILARITY} અને {CONFIDENT_SIMILARITY} વચ્ચે છે તે અહીં દર્શાવેલ છે. "
+        "ચહેરો ઓળખીને જ હાજરીની પુષ્ટિ કરો — સચોટતા પ્રથમ."
     )
 
     for entry in result['review']:
         sid = entry['student_id']
-        name = name_by_id.get(sid, f"Student {sid}")
+        name = name_by_id.get(sid, f"વિદ્યાર્થી {sid}")
         roll = roll_by_id.get(sid, "—")
         crop_rgb = None
         if entry.get('crop') is not None:
@@ -690,30 +693,30 @@ def _render_verification_queue(result):
                 if crop_rgb is not None:
                     st.image(crop_rgb, width=120)
                 else:
-                    st.html(pill("no crop", "slate"))
+                    st.html(pill("ફોટો નથી", "slate"))
             with c_info:
                 st.html(
-                    f"<b>{name}</b> — Roll {roll} &nbsp;&nbsp;"
-                    + pill(f"similarity {entry['similarity']:.3f}", "blue")
-                    + " &nbsp;" + pill(f"photo {entry['photo']}", "slate")
+                    f"<b>{name}</b> — રોલ નં {roll} &nbsp;&nbsp;"
+                    + pill(f"મેળ {entry['similarity']:.3f}", "blue")
+                    + " &nbsp;" + pill(f"ફોટો {entry['photo']}", "slate")
                 )
-                st.caption("Best guess by AI — please verify visually before confirming.")
+                st.caption("AI દ્વારા સંભવિત મેળ — કૃપા કરીને ફોટો જોઈને પુષ્ટિ કરો.")
             with c_act:
                 if decisions.get(sid):
-                    st.html(pill("Marked Present", "green"))
-                    if st.button("↩ Undo", key=f"rev_undo_{sid}", width="stretch"):
+                    st.html(pill("હાજર ચિહ્નિત", "green"))
+                    if st.button("↩ રદ કરો", key=f"rev_undo_{sid}", width="stretch"):
                         decisions.pop(sid, None)
                         st.session_state.att_editor_version += 1
                         st.rerun()
                 else:
                     b1, b2 = st.columns(2)
                     with b1:
-                        if st.button("✅ Present", key=f"rev_yes_{sid}", type="primary", width="stretch"):
+                        if st.button("✅ હાજર", key=f"rev_yes_{sid}", type="primary", width="stretch"):
                             decisions[sid] = True
                             st.session_state.att_editor_version += 1
                             st.rerun()
                     with b2:
-                        if st.button("✖ Ignore", key=f"rev_no_{sid}", width="stretch"):
+                        if st.button("✖ ગેરહાજર", key=f"rev_no_{sid}", width="stretch"):
                             decisions[sid] = False
                             st.session_state.att_editor_version += 1
                             st.rerun()
@@ -727,15 +730,15 @@ def cv2_bgr_to_rgb(crop_bgr):
 def _render_unknown_faces(result):
     if not result['unknown_faces']:
         return
-    with st.expander(f"❓ Unmatched faces ({len(result['unknown_faces'])}) — not enrolled or below review threshold"):
-        st.caption("These faces did not match any enrolled student at the review threshold. Add them to the class if they should be recognized.")
+    with st.expander(f"❓ ઓળખાયા વગરના ચહેરા ({len(result['unknown_faces'])}) — નોંધાયેલા નથી અથવા અનિશ્ચિત"):
+        st.caption("આ ચહેરાઓ વર્ગના કોઈ વિદ્યાર્થી સાથે મેળ ખાતા નથી.")
         cols = st.columns(6)
         for i, u in enumerate(result['unknown_faces']):
             with cols[i % 6]:
                 crop = cv2_bgr_to_rgb(u.get('crop'))
                 if crop is not None:
                     st.image(crop, width=96)
-                    st.caption(f"Photo {u['photo']}")
+                    st.caption(f"ફોટો {u['photo']}")
 
 
 def view_attendance():
@@ -743,24 +746,24 @@ def view_attendance():
     teacher_id = teacher.get('teacher_id')
 
     page_header(
-        "Take Attendance",
-        "Upload 3–5 classroom photos — AI recognizes enrolled students; uncertain matches wait for your confirmation.",
-        badge="AI Recognition",
+        "હાજરી પૂરો",
+        "વર્ગખંડના 3–5 ફોટા અપલોડ કરો — AI આપોઆપ હાજર વિદ્યાર્થીઓની ઓળખ કરશે; અનિશ્ચિત ચહેરા તમારી પુષ્ટિ માટે રહેશે.",
+        badge="AI સ્માર્ટ ઓળખ",
     )
     st.write("")
 
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
     with st.container(border=True):
-        st.markdown("##### 🎓 Class Details")
+        st.markdown("##### 🎓 વર્ગખંડ વિગત")
         c_cd1, c_cd2 = st.columns(2)
         with c_cd1:
             std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
-            chosen_std = st.selectbox("Standard / Class", options=standards, index=std_idx, key="att_std_sel")
+            chosen_std = st.selectbox("ધોરણ", options=standards, index=std_idx, key="att_std_sel")
             st.session_state.selected_standard = chosen_std
         with c_cd2:
             div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
-            chosen_div = st.selectbox("Division", options=divisions, index=div_idx, key="att_div_sel")
+            chosen_div = st.selectbox("વર્ગ / વિભાગ", options=divisions, index=div_idx, key="att_div_sel")
             st.session_state.selected_division = chosen_div
 
     class_id = _resolve_or_create_class_id(teacher_id, chosen_std, chosen_div)
@@ -769,74 +772,74 @@ def view_attendance():
     candidates = [s for s in enrolled_students if s.get('embedding_status') == 'ok']
 
     chips = (
-        f"**{len(enrolled_students)}** enrolled · **{len(candidates)}** face-ready"
-        + (f" · **{len(enrolled_students) - len(candidates)}** need re-enrollment" if len(enrolled_students) > len(candidates) else "")
+        f"**{len(enrolled_students)}** નોંધાયેલ · **{len(candidates)}** ફેસ-રેડી"
+        + (f" · **{len(enrolled_students) - len(candidates)}** ફરી નોંધણી જરૂરી" if len(enrolled_students) > len(candidates) else "")
     )
-    st.info(f"Recognition scope: {chosen_std} — {chosen_div} · {chips}", icon="🎯")
+    st.info(f"હાજરી વિસ્તાર: {chosen_std} — {chosen_div} · {chips}", icon="🎯")
     if not candidates and enrolled_students:
-        st.error("No students in this class have usable 512D face data. Re-enroll faces on the Students page first.")
+        st.error("આ વર્ગમાં કોઈ વિદ્યાર્થીનો ફેસ ડેટા ઉપલબ્ધ નથી. કૃપા કરીને પહેલા વિદ્યાર્થી પેજ પર જઈ ફોટો ઉમેરો.")
         return
 
     st.write("")
 
     # ---- Photo input card ----
     with st.container(border=True):
-        st.markdown("##### 📷 Classroom Photos")
-        mode = st.radio("Input Source", ["Upload photos", "Use camera"], horizontal=True, label_visibility="collapsed")
+        st.markdown("##### 📷 વર્ગખંડના ફોટા")
+        mode = st.radio("ઇનપુટ પદ્ધતિ", ["ફોટા અપલોડ કરો", "કેમેરાથી ફોટો પાડો"], horizontal=True, label_visibility="collapsed")
 
         images_source = []
-        if mode == "Upload photos":
+        if mode == "ફોટા અપલોડ કરો":
             images_source = st.file_uploader(
-                f"Upload up to {MAX_PHOTOS} classroom photos ({RECOMMENDED_PHOTOS}+ recommended for reliable aggregation)",
+                f"વધુમાં વધુ {MAX_PHOTOS} વર્ગખંડના ફોટા અપલોડ કરો ({RECOMMENDED_PHOTOS}+ ફોટા ભલામણ કરેલ છે)",
                 type=['jpg', 'jpeg', 'png'],
                 accept_multiple_files=True,
                 key="att_file_upload",
             )
             if images_source and len(images_source) > MAX_PHOTOS:
-                st.error(f"Please upload at most {MAX_PHOTOS} photos per session.")
+                st.error(f"કૃપા કરીને એક સત્રમાં વધુમાં વધુ {MAX_PHOTOS} ફોટા અપલોડ કરો.")
                 images_source = []
         else:
-            cam = st.camera_input("Capture a classroom photo", key="att_cam_upload")
+            cam = st.camera_input("📸 વર્ગખંડનો ફોટો પાડો", key="att_cam_upload")
             if cam:
                 images_source = [cam]
-                st.caption("Camera captures one photo at a time — upload mode with 3–5 photos gives better coverage.")
+                st.caption("કેમેરાથી એક સમયે એક ફોટો લેવાશે — 3–5 ફોટા અપલોડ કરવાથી સમગ્ર વર્ગનું સારું કવરેજ મળશે.")
 
         if images_source:
             thumbs = st.columns(min(len(images_source), 5))
             for i, f in enumerate(images_source):
                 with thumbs[i % 5]:
-                    st.image(f, width=130, caption=f"Photo {i + 1}")
+                    st.image(f, width=130, caption=f"ફોટો {i + 1}")
 
         st.write("")
         run_analysis = st.button(
-            "🤖 Run AI Recognition", type="primary", key="btn_run_analysis", width="stretch",
+            "🤖 AI હાજરી શરૂ કરો", type="primary", key="btn_run_analysis", width="stretch",
             disabled=not images_source,
         )
 
     if run_analysis:
         if not images_source:
-            st.error("Please upload or capture a classroom photo first.")
+            st.error("કૃપા કરીને પહેલા વર્ગખંડનો ફોટો અપલોડ કરો અથવા પાડો.")
             return
         if not candidates:
-            st.warning("No face-ready students enrolled in this class — add or re-enroll students first.", icon="⚠️")
+            st.warning("આ વર્ગમાં કોઈ ફેસ-રેડી વિદ્યાર્થી નથી — પહેલા વિદ્યાર્થી ઉમેરો.", icon="⚠️")
             return
         if len(images_source) < RECOMMENDED_PHOTOS:
             st.warning(
-                f"Only {len(images_source)} photo(s) — {RECOMMENDED_PHOTOS}–{MAX_PHOTOS} photos improve coverage "
-                "of students looking away or faces too small in one shot.", icon="⚠️")
+                f"માત્ર {len(images_source)} ફોટો છે — {RECOMMENDED_PHOTOS}–{MAX_PHOTOS} ફોટા અપલોડ કરવાથી બીજી તરફ જોતા "
+                "કે દૂર બેઠેલા બાળકોનું સારું કવરેજ મળે છે.", icon="⚠️")
 
         pil_images = []
         for f in images_source:
             img = Image.open(f)
             pil_images.append(np.array(ImageOps.exif_transpose(img).convert('RGB')))
 
-        progress = st.progress(0.0, text="Preparing recognition models…")
+        progress = st.progress(0.0, text="AI મોડેલ્સ તૈયાર થઈ રહ્યા છે…")
 
         def _progress_cb(i, total, _idx):
             frac = min((i + 1) / max(total, 1), 1.0)
-            progress.progress(frac, text=f"Analyzing photo {i + 1} of {total}…")
+            progress.progress(frac, text=f"ફોટો {i + 1} / {total} નું પૃથ્થકરણ થઈ રહ્યું છે…")
 
-        with st.spinner("Running SCRFD detection + ArcFace recognition…"):
+        with st.spinner("ચહેરા શોધવા અને ઓળખવાનું કાર્ય ચાલુ છે…"):
             result = run_session_analysis(pil_images, candidates, progress_cb=_progress_cb)
 
         result['class_id'] = class_id
@@ -844,7 +847,7 @@ def view_attendance():
         st.session_state.att_session = result
         st.session_state.att_decisions = {}
         st.session_state.att_editor_version += 1
-        st.toast("Recognition finished — review the results below.", icon="🤖")
+        st.toast("હાજરી ઓળખ પૂર્ણ થઈ — નીચે પરિણામો ચકાસો.", icon="🤖")
 
     # ---- Results ----
     result = st.session_state.get('att_session')
@@ -852,7 +855,7 @@ def view_attendance():
         return
 
     st.write("")
-    st.html("<h2 style='font-size:1.35rem;font-weight:700;color:%s;'>📋 Review & Confirm Attendance</h2>" % TEXT)
+    st.html("<h2 style='font-size:1.35rem;font-weight:700;color:%s;'>📋 સમીક્ષા કરો અને હાજરી કન્ફર્મ કરો</h2>" % TEXT)
     _analysis_metrics(result)
 
     if result['errors']:
@@ -860,7 +863,7 @@ def view_attendance():
             st.caption(f"⚠️ {err}")
 
     st.write("")
-    st.html("##### ✅ Confident Matches — auto-marked present")
+    st.html("##### ✅ ખાતરીપૂર્વક ઓળખાયેલા — આપોઆપ હાજર")
     if result['present']:
         enrolled_now = st.session_state.get('att_enrolled_students', [])
         info_by_id = {s['student_id']: s for s in enrolled_now}
@@ -868,14 +871,14 @@ def view_attendance():
         for sid, m in result['present'].items():
             s = info_by_id.get(sid, {})
             rows.append({
-                'Roll No': s.get('roll_no', '—'),
-                'Student Name': s.get('name', f"Student {sid}"),
-                'Similarity': f"{m['similarity']:.3f}",
-                'Photo': m['photo'],
+                'રોલ નંબર': s.get('roll_no', '—'),
+                'વિદ્યાર્થીનું નામ': s.get('name', f"વિદ્યાર્થી {sid}"),
+                'મેળ ટકાવારી': f"{m['similarity']:.3f}",
+                'ફોટો નંબર': m['photo'],
             })
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     else:
-        st.caption("No confident matches (similarity ≥ %.2f). Review the queue below — accuracy is prioritized over coverage." % CONFIDENT_SIMILARITY)
+        st.caption("કોઈ ખાતરીપૂર્વક મેળ મળ્યો નથી. નીચેની ચકાસણી કતાર જુઓ — સચોટતા પ્રથમ છે.")
 
     _render_verification_queue(result)
     _render_unknown_faces(result)
@@ -884,15 +887,15 @@ def view_attendance():
         reasons = {}
         for rj in result['rejected']:
             reasons[rj['reason']] = reasons.get(rj['reason'], 0) + 1
-        with st.expander(f"🚫 Filtered by quality checks ({len(result['rejected'])} faces)"):
+        with st.expander(f"🚫 ગુણવત્તા તપાસમાં બાદ કરેલા ચહેરા ({len(result['rejected'])})"):
             for reason, n in reasons.items():
                 st.caption(f"• {reason}: {n}")
 
     st.write("")
 
     # ---- Final editable table ----
-    st.html("##### 📝 Final Attendance Sheet")
-    st.caption("Adjust any mark before saving. Status shows how each mark was decided.")
+    st.html("##### 📝 અંતિમ હાજરી પત્રક")
+    st.caption("સેવ કરતા પહેલા જરૂર જણાય તો ફેરફાર કરો. P = હાજર, A = ગેરહાજર.")
 
     enrolled_now = st.session_state.get('att_enrolled_students', [])
     decisions = st.session_state.att_decisions
@@ -902,20 +905,20 @@ def view_attendance():
     for s in sorted(enrolled_now, key=_roll_sort_key):
         sid = s['student_id']
         if sid in present_ids:
-            mark, status, source = "P", "Auto-recognized", f"AI photo {result['present'][sid]['photo']} (sim {result['present'][sid]['similarity']:.3f})"
+            mark, status, source = "P", "AI દ્વારા ઓળખાયેલ", f"AI ફોટો {result['present'][sid]['photo']} (મેળ {result['present'][sid]['similarity']:.3f})"
         elif decisions.get(sid) is True:
-            mark, status, source = "P", "Verified by you", "Manual verification"
+            mark, status, source = "P", "શિક્ષક દ્વારા ચકાસાયેલ", "મેન્યુઅલ ચકાસણી"
         elif sid in [e['student_id'] for e in result['review']]:
-            mark, status, source = "A", "Review — ignored", f"Uncertain (sim {max((e['similarity'] for e in result['review'] if e['student_id'] == sid), default=0):.3f})"
+            mark, status, source = "A", "અવગણેલ (ગેરહાજર)", f"અનિશ્ચિત (મેળ {max((e['similarity'] for e in result['review'] if e['student_id'] == sid), default=0):.3f})"
         else:
-            mark, status, source = "A", "Absent", "—"
+            mark, status, source = "A", "ગેરહાજર", "—"
         rows.append({
-            "Roll No": s['roll_no'],
-            "Student Name": s['name'],
-            "Mark": mark,
-            "Status": status,
-            "Detection Source": source,
-            "Student ID": sid,
+            "રોલ નંબર": s['roll_no'],
+            "વિદ્યાર્થીનું નામ": s['name'],
+            "હાજરી (P/A)": mark,
+            "સ્થિતિ": status,
+            "ઓળખ સ્ત્રોત": source,
+            "વિદ્યાર્થી આઈડી": sid,
         })
 
     version = st.session_state.att_editor_version
@@ -925,12 +928,12 @@ def view_attendance():
         hide_index=True,
         width="stretch",
         column_config={
-            "Roll No": st.column_config.TextColumn("Roll No", disabled=True),
-            "Student Name": st.column_config.TextColumn("Student Name", disabled=True),
-            "Mark": st.column_config.SelectboxColumn("Mark", options=["P", "A"], required=True),
-            "Status": st.column_config.TextColumn("Status", disabled=True),
-            "Detection Source": st.column_config.TextColumn("Detection Source", disabled=True),
-            "Student ID": st.column_config.NumberColumn("Student ID", disabled=True),
+            "રોલ નંબર": st.column_config.TextColumn("રોલ નંબર", disabled=True),
+            "વિદ્યાર્થીનું નામ": st.column_config.TextColumn("વિદ્યાર્થીનું નામ", disabled=True),
+            "હાજરી (P/A)": st.column_config.SelectboxColumn("હાજરી (P/A)", options=["P", "A"], required=True),
+            "સ્થિતિ": st.column_config.TextColumn("સ્થિતિ", disabled=True),
+            "ઓળખ સ્ત્રોત": st.column_config.TextColumn("ઓળખ સ્ત્રોત", disabled=True),
+            "વિદ્યાર્થી આઈડી": st.column_config.NumberColumn("વિદ્યાર્થી આઈડી", disabled=True),
         },
     )
     st.session_state.att_final_df = edited
@@ -941,34 +944,34 @@ def view_attendance():
     time_str = datetime.now().strftime("%Y%m%d_%H%M")
 
     with c_act1:
-        if st.button("💾 Confirm & Save", type="primary", key="btn_confirm_att", width="stretch"):
+        if st.button("💾 હાજરી સેવ કરો", type="primary", key="btn_confirm_att", width="stretch"):
             try:
                 ts = datetime.now().isoformat()
                 logs = [
                     {
-                        'student_id': int(r['Student ID']),
+                        'student_id': int(r['વિદ્યાર્થી આઈડી']),
                         'class_id': result['class_id'],
-                        'is_present': str(r['Mark']).strip().upper() == 'P',
+                        'is_present': str(r['હાજરી (P/A)']).strip().upper() == 'P',
                         'timestamp': ts,
                     }
                     for _, r in edited.iterrows()
                 ]
                 create_attendance(logs)
                 saved_present = sum(1 for l in logs if l['is_present'])
-                st.success(f"Attendance saved — {saved_present} present / {len(logs)} students.")
+                st.success(f"હાજરી સફળતાપૂર્વક સાચવી લીધી — કુલ {saved_present} હાજર / {len(logs)} વિદ્યાર્થીઓ.")
                 st.session_state.att_session = None
                 st.session_state.att_decisions = {}
                 st.session_state.att_final_df = None
                 time.sleep(1)
                 st.rerun()
             except Exception as e:
-                st.error(f"Save failed: {e}")
+                st.error(f"હાજરી સાચવવામાં ભૂલ: {e}")
 
     with c_act2:
-        export_df = edited.drop(columns=["Student ID"], errors="ignore")
+        export_df = edited.drop(columns=["વિદ્યાર્થી આઈડી"], errors="ignore")
         st.download_button(
-            "📥 Download Excel (.xlsx)",
-            data=generate_excel_bytes(export_df, sheet_name="Attendance"),
+            "📥 એક્સેલ ડાઉનલોડ (.xlsx)",
+            data=generate_excel_bytes(export_df, sheet_name="હાજરી_પત્રક"),
             file_name=f"Attendance_{clean_class_name}_{time_str}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="btn_dl_excel",
@@ -976,7 +979,7 @@ def view_attendance():
         )
 
     with c_act3:
-        if st.button("🗑️ Discard Session", key="btn_discard_att", width="stretch"):
+        if st.button("🗑️ સત્ર રદ કરો", key="btn_discard_att", width="stretch"):
             st.session_state.att_session = None
             st.session_state.att_decisions = {}
             st.session_state.att_final_df = None
@@ -998,9 +1001,9 @@ def view_history():
 
     col_h1, col_h2 = st.columns([2.4, 1.0], vertical_alignment="center")
     with col_h1:
-        page_header("Reports & History", "Every recorded session with rates, filters and Excel export.", badge="Reports")
+        page_header("અહેવાલ અને ઇતિહાસ", "દરેક તાસની હાજરી, ટકાવારી, ફિલ્ટર્સ અને એક્સેલ રિપોર્ટ સાથે.", badge="અહેવાલ")
     with col_h2:
-        if st.button("🔄 Refresh", key="hist_btn_ref", width="stretch"):
+        if st.button("🔄 રીફ્રેશ", key="hist_btn_ref", width="stretch"):
             st.rerun()
 
     st.write("")
@@ -1008,22 +1011,22 @@ def view_history():
     sessions = get_attendance_sessions_for_teacher(teacher_id)
 
     if not sessions:
-        empty_state("📋", "No attendance records yet",
-                    "Take your first attendance session — it will appear here with full history and exports.")
+        empty_state("📋", "હજુ સુધી કોઈ હાજરી લેવાઈ નથી",
+                    "તમારી પ્રથમ હાજરી પૂરો — તેનો ઇતિહાસ અને રિપોર્ટ અહીં જોવા મળશે.")
         return
 
     # Filters
     class_names = sorted(set(s.get('class_name') or f"{s.get('standard')} — {s.get('division')}" for s in sessions))
     f1, f2, _ = st.columns([1.4, 1.4, 1.4])
     with f1:
-        selected_class = st.selectbox("Filter by class", options=["All Classes"] + class_names, key="hist_class_filter")
+        selected_class = st.selectbox("ધોરણ મુજબ ફિલ્ટર", options=["બધા વર્ગો"] + class_names, key="hist_class_filter")
     with f2:
-        limit = st.selectbox("Show", options=["All sessions", "Last 10", "Last 25"], index=1, key="hist_limit")
+        limit = st.selectbox("દર્શાવો", options=["બધા તાસ", "છેલ્લા 10", "છેલ્લા 25"], index=1, key="hist_limit")
 
     filtered = sessions
-    if selected_class != "All Classes":
+    if selected_class != "બધા વર્ગો":
         filtered = [s for s in sessions if (s.get('class_name') or f"{s.get('standard')} — {s.get('division')}") == selected_class]
-    if limit != "All sessions":
+    if limit != "બધા તાસ":
         n = int(limit.split()[-1])
         filtered = filtered[:n]
 
@@ -1031,31 +1034,31 @@ def view_history():
     rates = [round(s['present_count'] / s['total_count'] * 100, 1) for s in filtered if s['total_count']]
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.html(stat_card("🗂️", "Sessions", len(filtered), "", "blue"))
+        st.html(stat_card("🗂️", "કુલ તાસ", len(filtered), "", "blue"))
     with k2:
         avg_rate = round(sum(rates) / len(rates), 1) if rates else 0
-        st.html(stat_card("📊", "Avg Rate", f"{avg_rate}%", "", "violet"))
+        st.html(stat_card("📊", "સરેરાશ હાજરી", f"{avg_rate}%", "", "violet"))
     with k3:
         best = max(rates) if rates else 0
-        st.html(stat_card("🏆", "Best Rate", f"{best}%", "", "green"))
+        st.html(stat_card("🏆", "શ્રેષ્ઠ હાજરી", f"{best}%", "", "green"))
     with k4:
         total_logs = sum(s['total_count'] for s in filtered)
-        st.html(stat_card("🧾", "Records", total_logs, "", "amber"))
+        st.html(stat_card("🧾", "કુલ નોંધણી", total_logs, "", "amber"))
 
     st.write("")
-    st.html("##### 📈 Attendance rate per session")
+    st.html("##### 📈 પ્રત્યેક તાસ મુજબ હાજરી ટકાવારી")
     if filtered:
         chart_data = pd.DataFrame({
-            "Rate (%)": rates,
+            "હાજરી (%)": rates,
         }, index=[f"{s['date_str']} {s['time_str']}" for s in filtered if s['total_count']])
         if len(chart_data):
             st.bar_chart(chart_data, color=PRIMARY, height=240)
         else:
-            st.caption("No sessions with students recorded yet.")
+            st.caption("કોઈ રેકોર્ડ મળ્યા નથી.")
     st.write("")
 
     # Sessions table
-    table_header(["Date", "Class", "Present / Total", "Session Time", "Actions"], [1.6, 1.6, 1.4, 1.2, 2.0])
+    table_header(["તારીખ", "ધોરણ / વર્ગ", "હાજર / કુલ", "સમય", "ક્રિયાઓ"], [1.6, 1.6, 1.4, 1.2, 2.0])
     for sess in filtered:
         rate = round(sess['present_count'] / sess['total_count'] * 100) if sess['total_count'] else 0
         rate_tone = "green" if rate >= 75 else ("amber" if rate >= 50 else "red")
@@ -1077,92 +1080,91 @@ def view_history():
             with c_act:
                 ca1, ca2, ca3 = st.columns(3)
                 with ca1:
-                    if st.button("👁 View", key=f"btn_view_{sess['session_id']}", help="View session details"):
+                    if st.button("👁 જુઓ", key=f"btn_view_{sess['session_id']}", help="હાજરી વિગત જુઓ"):
                         view_session_dialog(sess)
                 with ca2:
                     sess_df = pd.DataFrame([
                         {
-                            'Roll No': l['roll_no'],
-                            'Student Name': l['student_name'],
-                            'Mark': 'P' if l['is_present'] else 'A',
-                            'Status': 'Present' if l['is_present'] else 'Absent',
-                            'Date': sess['date_str'],
-                            'Time': sess['time_str'],
+                            'રોલ નંબર': l['roll_no'],
+                            'વિદ્યાર્થીનું નામ': l['student_name'],
+                            'હાજરી': 'P' if l['is_present'] else 'A',
+                            'સ્થિતિ': 'હાજર' if l['is_present'] else 'ગેરહાજર',
+                            'તારીખ': sess['date_str'],
+                            'સમય': sess['time_str'],
                         }
                         for l in sess['logs']
                     ])
                     st.download_button(
-                        "📥 Excel",
-                        data=generate_excel_bytes(sess_df, sheet_name="Session_Attendance"),
+                        "📥 એક્સેલ",
+                        data=generate_excel_bytes(sess_df, sheet_name="હાજરી_વિગત"),
                         file_name=f"Attendance_{sess['standard']}_{sess['division_letter']}_{sess['ts_key']}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         key=f"dl_sess_{sess['session_id']}",
                     )
                 with ca3:
-                    if st.button("🗑 Delete", key=f"del_sess_{sess['session_id']}", help="Delete this session"):
+                    if st.button("🗑 કાઢી નાખો", key=f"del_sess_{sess['session_id']}", help="આ હાજરી કાઢી નાખો"):
                         delete_attendance_session(sess['class_id'], sess['ts_key'])
-                        st.toast("Attendance session deleted.", icon="🗑️")
+                        st.toast("હાજરીનો રેકોર્ડ કાઢી નાખ્યો.", icon="🗑️")
                         st.rerun()
             row_divider()
 
 
-@st.dialog("📋 Session Details")
+@st.dialog("📋 હાજરી વિગત")
 def view_session_dialog(session):
     st.html(
         f"### {session['standard']} — {session['division']}"
         f"<div style='font-size:.85rem;color:{TEXT_MUTED};'>{session['date_str']} · {session['time_str']}</div>"
     )
     st.html(
-        pill(f"Present {session['present_count']}", "green") + "  " +
-        pill(f"Absent {session['total_count'] - session['present_count']}", "red") + "  " +
-        pill(f"Total {session['total_count']}", "slate")
+        pill(f"હાજર {session['present_count']}", "green") + "  " +
+        pill(f"ગેરહાજર {session['total_count'] - session['present_count']}", "red") + "  " +
+        pill(f"કુલ {session['total_count']}", "slate")
     )
     rows = [
         {
-            'Roll No': l['roll_no'],
-            'Student Name': l['student_name'],
-            'Mark': 'P' if l['is_present'] else 'A',
-            'Status': 'Present' if l['is_present'] else 'Absent',
+            'રોલ નંબર': l['roll_no'],
+            'વિદ્યાર્થીનું નામ': l['student_name'],
+            'હાજરી': 'P' if l['is_present'] else 'A',
+            'સ્થિતિ': 'હાજર' if l['is_present'] else 'ગેરહાજર',
         }
         for l in session['logs']
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
-@st.dialog("⚙️ Settings")
+@st.dialog("⚙️ શાળા અને એકાઉન્ટ સેટિંગ્સ")
 def school_settings_dialog():
     teacher = st.session_state.teacher_data
     teacher_id = teacher.get('teacher_id')
 
-    st.markdown("##### Teacher Account")
-    st.text_input("Teacher Name", value=teacher.get('name', ''), disabled=True)
-    st.text_input("Username / Email", value=teacher.get('username', ''), disabled=True)
+    st.markdown("##### શિક્ષક એકાઉન્ટ")
+    st.text_input("શિક્ષકનું નામ", value=teacher.get('name', ''), disabled=True)
+    st.text_input("વપરાશકર્તા નામ / ઈમેલ", value=teacher.get('username', ''), disabled=True)
 
     st.divider()
-    st.markdown("##### Add New Classroom")
-    new_std = st.text_input("Standard / Class", placeholder="e.g. Class 11", key="cfg_new_std")
-    new_div = st.text_input("Division", placeholder="e.g. Division A", key="cfg_new_div")
-    if st.button("Create Classroom", type="primary", width="stretch", key="cfg_btn_create_cls"):
+    st.markdown("##### નવો વર્ગ ઉમેરો")
+    new_std = st.text_input("ધોરણ", placeholder="દા.ત. ધોરણ 5", key="cfg_new_std")
+    new_div = st.text_input("વર્ગ / વિભાગ", placeholder="દા.ત. વર્ગ અ", key="cfg_new_div")
+    if st.button("વર્ગ બનાવો", type="primary", width="stretch", key="cfg_btn_create_cls"):
         if not new_std.strip() or not new_div.strip():
-            st.error("Please enter both Standard and Division.")
+            st.error("કૃપા કરીને ધોરણ અને વર્ગ બંને દાખલ કરો.")
             return
         cid = _resolve_or_create_class_id(teacher_id, new_std.strip(), new_div.strip())
         if cid:
-            st.success(f"Classroom '{new_std.strip()} — {new_div.strip()}' created!")
+            st.success(f"વર્ગ '{new_std.strip()} — {new_div.strip()}' સફળતાપૂર્વક બન્યો!")
             time.sleep(0.8)
             st.rerun()
         else:
-            st.error("Could not create classroom.")
+            st.error("વર્ગ બનાવવામાં નિષ્ફળ.")
 
     st.divider()
-    st.markdown("##### Recognition Configuration")
+    st.markdown("##### AI ઓળખ સિસ્ટમ રૂપરેખા")
     st.caption(
-        f"Model: InsightFace **buffalo_l** — SCRFD det_10g detector + ArcFace w600k_r50 (512D embeddings, cosine similarity)\n\n"
-        f"• Auto-present threshold: similarity ≥ **{CONFIDENT_SIMILARITY}**\n\n"
-        f"• Manual review window: **{REVIEW_SIMILARITY}–{CONFIDENT_SIMILARITY}**\n\n"
-        f"• Below {REVIEW_SIMILARITY}: face treated as unmatched\n\n"
-        f"• Quality filters: detection score ≥ 0.5, min face 36 px, blur & lighting checks\n\n"
-        f"• Tiling: automatic second pass with 25 % overlap for small/distant faces in large photos"
+        f"AI મોડેલ: InsightFace **buffalo_l** — SCRFD det_10g + ArcFace w600k_r50 (512D embeddings, cosine similarity)\n\n"
+        f"• સ્વચાલિત હાજરી થ્રેશોલ્ડ: સમાનતા ≥ **{CONFIDENT_SIMILARITY}**\n\n"
+        f"• મેન્યુઅલ ચકાસણી શ્રેણી: **{REVIEW_SIMILARITY}–{CONFIDENT_SIMILARITY}**\n\n"
+        f"• {REVIEW_SIMILARITY} થી ઓછું: અજાણ્યા ચહેરા તરીકે ગણાશે\n\n"
+        f"• ગુણવત્તા ફિલ્ટર: ડિટેક્શન સ્કોર ≥ 0.5, લઘુત્તમ ચહેરો 36 px, બ્લર અને લાઇટિંગ ચકાસણી"
     )
 
 
@@ -1170,16 +1172,18 @@ def school_settings_dialog():
 
 def register_teacher(username, name, password, confirm_password):
     if not username or not name or not password or not confirm_password:
-        return False, "All fields are required"
+        return False, "બધા ખાના ભરવા જરૂરી છે"
     if check_teacher_exists(username):
-        return False, "Username or email already exists"
+        return False, "આ વપરાશકર્તા નામ અથવા ઈમેલ પહેલેથી નોંધાયેલું છે"
     if password != confirm_password:
-        return False, "Passwords do not match"
+        return False, "પાસવર્ડ મેળ ખાતા નથી"
     try:
-        create_teacher(username, name, password)
-        return True, "Teacher registered successfully"
+        res = create_teacher(username, name, password)
+        if not res:
+            return False, "ડેટાબેઝમાં શિક્ષકની નોંધણી થઈ શકી નથી."
+        return True, "શિક્ષક સફળતાપૂર્વક નોંધાયા"
     except Exception as e:
-        return False, f"Unexpected error: {e}"
+        return False, f"અણધારી ભૂલ: {e}"
 
 
 def login_teacher(username, password):
@@ -1202,53 +1206,63 @@ def teacher_auth_screen():
     if 'teacher_auth_mode' not in st.session_state:
         st.session_state.teacher_auth_mode = 'login'
 
+    db_status = get_database_status()
+
     col_l, col_center, col_r = st.columns([1, 1.3, 1])
     with col_center:
+        # Database mode pill
+        st.html(
+            f"""
+            <div style="text-align:center; margin-bottom:12px;">
+                {pill("🟢 ક્લાઉડ સક્રિય (Supabase Cloud)", "green") if db_status == "cloud" else pill("🟡 સ્થાનિક ડેટાબેઝ સક્રિય (Offline Local Mode)", "amber")}
+            </div>
+            """
+        )
         with st.container(border=True):
             if st.session_state.teacher_auth_mode == 'login':
                 st.html(
                     f"""
                     <div style="margin-bottom:18px;">
-                        <div style="font-size:1.5rem;font-weight:800;color:{TEXT};margin-bottom:4px;">Welcome back</div>
-                        <div style="font-size:.92rem;color:{TEXT_MUTED};">Sign in to continue to your Lectra dashboard.</div>
+                        <div style="font-size:1.5rem;font-weight:800;color:{TEXT};margin-bottom:4px;">સ્વાગત છે</div>
+                        <div style="font-size:.92rem;color:{TEXT_MUTED};">શાળાના હાજરી પોર્ટલમાં લૉગઇન કરો.</div>
                     </div>
                     """
                 )
-                login_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_login_user")
-                login_pass = st.text_input("Password", type="password", placeholder="Enter your password", key="t_login_pass")
+                login_user = st.text_input("ઈમેલ અથવા વપરાશકર્તા નામ", placeholder="teacher@school.com", key="t_login_user")
+                login_pass = st.text_input("પાસવર્ડ", type="password", placeholder="પાસવર્ડ દાખલ કરો", key="t_login_pass")
                 st.write("")
-                if st.button("Sign in", type="primary", width="stretch", key="t_btn_signin"):
+                if st.button("લૉગઇન કરો", type="primary", width="stretch", key="t_btn_signin"):
                     if not login_user.strip() or not login_pass:
-                        st.error("Please enter both username/email and password.")
+                        st.error("કૃપા કરીને વપરાશકર્તા નામ અને પાસવર્ડ બંને દાખલ કરો.")
                     elif login_teacher(login_user.strip(), login_pass):
-                        st.toast("Signed in successfully", icon="🎉")
+                        st.toast("સફળતાપૂર્વક લૉગઇન થયા", icon="🎉")
                         time.sleep(0.5)
                         st.rerun()
                     else:
-                        st.error("Invalid username or password.")
+                        st.error("ખોટો વપરાશકર્તા નામ અથવા પાસવર્ડ.")
                 st.write("")
                 col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
                 with col_msg:
-                    st.caption("Don't have an account?")
+                    st.caption("એકાઉન્ટ નથી?")
                 with col_act:
-                    if st.button("Create account", type="tertiary", width="stretch", key="t_btn_to_reg"):
+                    if st.button("નવું એકાઉન્ટ બનાવો", type="tertiary", width="stretch", key="t_btn_to_reg"):
                         st.session_state.teacher_auth_mode = 'register'
                         st.rerun()
             else:
                 st.html(
                     f"""
                     <div style="margin-bottom:18px;">
-                        <div style="font-size:1.5rem;font-weight:800;color:{TEXT};margin-bottom:4px;">Create an account</div>
-                        <div style="font-size:.92rem;color:{TEXT_MUTED};">Sign up to start taking smart attendance with Lectra.</div>
+                        <div style="font-size:1.5rem;font-weight:800;color:{TEXT};margin-bottom:4px;">નવું એકાઉન્ટ બનાવો</div>
+                        <div style="font-size:.92rem;color:{TEXT_MUTED};">સ્માર્ટ હાજરી શરૂ કરવા માટે નોંધણી કરો.</div>
                     </div>
                     """
                 )
-                reg_name = st.text_input("Full Name", placeholder="e.g. Prof. John Doe", key="t_reg_name")
-                reg_user = st.text_input("Email address or username", placeholder="teacher@example.com", key="t_reg_user")
-                reg_pass = st.text_input("Password", type="password", placeholder="Enter password", key="t_reg_pass")
-                reg_conf = st.text_input("Confirm Password", type="password", placeholder="Confirm password", key="t_reg_conf")
+                reg_name = st.text_input("શિક્ષકનું પૂરું નામ", placeholder="દા.ત. રમેશભાઈ પટેલ", key="t_reg_name")
+                reg_user = st.text_input("ઈમેલ અથવા વપરાશકર્તા નામ", placeholder="teacher@school.com", key="t_reg_user")
+                reg_pass = st.text_input("પાસવર્ડ", type="password", placeholder="પાસવર્ડ દાખલ કરો", key="t_reg_pass")
+                reg_conf = st.text_input("પાસવર્ડની પુષ્ટિ કરો", type="password", placeholder="પાસવર્ડ ફરીથી દાખલ કરો", key="t_reg_conf")
                 st.write("")
-                if st.button("Create account", type="primary", width="stretch", key="t_btn_signup"):
+                if st.button("એકાઉન્ટ બનાવો", type="primary", width="stretch", key="t_btn_signup"):
                     success, message = register_teacher(reg_user.strip(), reg_name.strip(), reg_pass, reg_conf)
                     if success:
                         st.success(message)
@@ -1260,16 +1274,16 @@ def teacher_auth_screen():
                 st.write("")
                 col_msg, col_act = st.columns([2, 1.4], vertical_alignment="center")
                 with col_msg:
-                    st.caption("Already have an account?")
+                    st.caption("પહેલેથી જ એકાઉન્ટ છે?")
                 with col_act:
-                    if st.button("Sign in", type="tertiary", width="stretch", key="t_btn_to_login"):
+                    if st.button("લૉગઇન કરો", type="tertiary", width="stretch", key="t_btn_to_login"):
                         st.session_state.teacher_auth_mode = 'login'
                         st.rerun()
 
     st.html(
         f"""
         <div style="text-align:center;font-size:.82rem;color:{TEXT_MUTED};margin-top:28px;margin-bottom:16px;">
-            Lectra &bull; Smart Attendance System &bull; SCRFD + ArcFace face recognition
+            શ્રી ભીલવણ પ્રાથમિક શાળા &bull; સ્માર્ટ હાજરી પત્રક &bull; AI ડીપ-લર્નિંગ આધારિત ચહેરાની ઓળખ
         </div>
         """
     )
@@ -1278,4 +1292,3 @@ def teacher_auth_screen():
 # Aliases
 teacher_screen_login = teacher_auth_screen
 teacher_screen_register = teacher_auth_screen
-

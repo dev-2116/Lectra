@@ -1,16 +1,12 @@
 import streamlit as st
-import os
-from PIL import Image
 from src.screens.teacher import teacher_screen, teacher_auth_screen
 
 def main():
-    logo_path = os.path.join(os.path.dirname(__file__), "logo.png")
-    page_icon = Image.open(logo_path) if os.path.exists(logo_path) else "🎓"
-
+    page_icon = "🏫"
     is_logged = bool(st.session_state.get('is_logged_in') and 'teacher_data' in st.session_state)
 
     st.set_page_config(
-        page_title="Lectra — Smart Attendance for Teachers",
+        page_title="શ્રી ભીલવણ પ્રાથમિક શાળા — સ્માર્ટ હાજરી પત્રક",
         page_icon=page_icon,
         layout="wide",
         initial_sidebar_state="expanded" if is_logged else "collapsed",

@@ -64,9 +64,9 @@ def load_face_engine():
         return app
     except Exception as e:
         st.error(
-            "Failed to load the face recognition models. On first run the "
-            f"'{MODEL_NAME}' model pack is downloaded automatically (~330 MB, "
-            f"needs internet). Error: {e}"
+            "ફેસ રેકગ્નિશન મોડેલ્સ લોડ કરવામાં નિષ્ફળ. પ્રથમ રનમાં "
+            f"'{MODEL_NAME}' મોડેલ પેક આપમેળે ડાઉનલોડ થાય છે (~330 MB, "
+            f"ઇન્ટરનેટ જરૂરી છે). ભૂલ: {e}"
         )
         return None
 

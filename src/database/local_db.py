@@ -1,0 +1,413 @@
+"""
+સ્થાનિક ડેટાબેઝ સપોર્ટ (Local SQLite Database Fallback).
+જ્યારે Supabase ક્લાઉડ કનેક્ટેડ ન હોય અથવા ઇન્ટરનેટ ન હોય ત્યારે આ ડેટાબેઝ આપોઆપ કાર્ય કરે છે,
+જેથી શિક્ષક હંમેશા કોઈપણ સમસ્યા વગર લૉગઇન કરી શકે અને હાજરી પૂરી શકે.
+"""
+
+import os
+import json
+import sqlite3
+import bcrypt
+from datetime import datetime
+
+DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "school_attendance.db")
+
+
+def get_connection():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS teachers (
+        teacher_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        password TEXT NOT NULL
+    )
+    """)
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS students (
+        student_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        roll_no TEXT,
+        face_embedding TEXT
+    )
+    """)
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS classes (
+        class_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        class_code TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        teacher_id INTEGER
+    )
+    """)
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS class_students (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL,
+        class_id INTEGER NOT NULL,
+        roll_no TEXT,
+        UNIQUE(student_id, class_id)
+    )
+    """)
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS attendance_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL,
+        class_id INTEGER NOT NULL,
+        timestamp TEXT NOT NULL,
+        is_present INTEGER DEFAULT 0
+    )
+    """)
+    conn.commit()
+    conn.close()
+
+
+init_db()
+
+
+# ---------------- TEACHER AUTH ----------------
+
+def hash_pass(password):
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+
+def check_pass(password, hashed):
+    return bcrypt.checkpw(password.encode(), hashed.encode())
+
+
+def local_check_teacher_exists(username):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT teacher_id FROM teachers WHERE username = ?", (username,))
+    row = c.fetchone()
+    conn.close()
+    return row is not None
+
+
+def local_create_teacher(username, name, password):
+    conn = get_connection()
+    c = conn.cursor()
+    hp = hash_pass(password)
+    try:
+        c.execute("INSERT INTO teachers (username, name, password) VALUES (?, ?, ?)", (username, name, hp))
+        conn.commit()
+        tid = c.lastrowid
+        conn.close()
+        return [{"teacher_id": tid, "username": username, "name": name}]
+    except Exception as e:
+        conn.close()
+        print(f"Error creating local teacher: {e}")
+        return []
+
+
+def local_teacher_login(username, password):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM teachers WHERE username = ?", (username,))
+    row = c.fetchone()
+    conn.close()
+    if row:
+        t = dict(row)
+        if check_pass(password, t['password']):
+            return t
+    return None
+
+
+# ---------------- CLASSES ----------------
+
+def local_create_class(class_code, class_name, teacher_id):
+    conn = get_connection()
+    c = conn.cursor()
+    try:
+        c.execute("INSERT INTO classes (class_code, name, teacher_id) VALUES (?, ?, ?)",
+                  (class_code, class_name, teacher_id))
+        conn.commit()
+        cid = c.lastrowid
+        conn.close()
+        return [{"class_id": cid, "class_code": class_code, "name": class_name, "teacher_id": teacher_id}]
+    except Exception as e:
+        conn.close()
+        print(f"Error creating local class: {e}")
+        return []
+
+
+def local_get_teacher_classes(teacher_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM classes WHERE teacher_id = ?", (teacher_id,))
+    rows = [dict(r) for r in c.fetchall()]
+    for cls in rows:
+        cid = cls['class_id']
+        c.execute("SELECT COUNT(*) FROM class_students WHERE class_id = ?", (cid,))
+        cls['total_students'] = c.fetchone()[0]
+        c.execute("SELECT DISTINCT substr(timestamp, 1, 16) FROM attendance_logs WHERE class_id = ?", (cid,))
+        cls['total_classes'] = len(c.fetchall())
+    conn.close()
+    return rows
+
+
+# ---------------- STUDENTS ----------------
+
+def local_get_all_students():
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM students")
+    rows = []
+    for r in c.fetchall():
+        d = dict(r)
+        if d.get('face_embedding'):
+            try:
+                d['face_embedding'] = json.loads(d['face_embedding'])
+            except Exception:
+                pass
+        rows.append(d)
+    conn.close()
+    return rows
+
+
+def local_create_student(name, face_embedding=None):
+    conn = get_connection()
+    c = conn.cursor()
+    emb_str = json.dumps(face_embedding) if face_embedding is not None else None
+    c.execute("INSERT INTO students (name, face_embedding) VALUES (?, ?)", (name, emb_str))
+    conn.commit()
+    sid = c.lastrowid
+    conn.close()
+    return [{'student_id': sid, 'name': name, 'face_embedding': face_embedding}]
+
+
+def local_update_student_face_embeddings(student_id, embedding_payload):
+    conn = get_connection()
+    c = conn.cursor()
+    emb_str = json.dumps(embedding_payload) if embedding_payload is not None else None
+    c.execute("UPDATE students SET face_embedding = ? WHERE student_id = ?", (emb_str, student_id))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def local_check_roll_no_exists_in_class(class_id, roll_no):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM class_students WHERE class_id = ? AND roll_no = ?", (class_id, str(roll_no).strip()))
+    row = c.fetchone()
+    conn.close()
+    return row is not None
+
+
+def local_register_student_in_class(class_id, name, roll_no, face_embedding):
+    clean_name = str(name).strip()
+    clean_roll = str(roll_no).strip()
+
+    if local_check_roll_no_exists_in_class(class_id, clean_roll):
+        return None, f"રોલ નંબર '{clean_roll}' આ વર્ગમાં પહેલેથી જ ફાળવાયેલો છે."
+
+    conn = get_connection()
+    c = conn.cursor()
+    try:
+        emb_str = json.dumps(face_embedding) if face_embedding is not None else None
+        c.execute("INSERT INTO students (name, roll_no, face_embedding) VALUES (?, ?, ?)",
+                  (clean_name, clean_roll, emb_str))
+        sid = c.lastrowid
+
+        c.execute("INSERT INTO class_students (class_id, student_id, roll_no) VALUES (?, ?, ?)",
+                  (class_id, sid, clean_roll))
+
+        # Backfill past sessions as absent
+        c.execute("SELECT DISTINCT timestamp FROM attendance_logs WHERE class_id = ?", (class_id,))
+        past_ts = [r[0] for r in c.fetchall()]
+        for ts in past_ts:
+            c.execute("INSERT INTO attendance_logs (student_id, class_id, timestamp, is_present) VALUES (?, ?, ?, 0)",
+                      (sid, class_id, ts))
+
+        conn.commit()
+        conn.close()
+        return {'student_id': sid, 'name': clean_name, 'roll_no': clean_roll, 'face_embedding': face_embedding}, None
+    except Exception as e:
+        conn.close()
+        return None, f"વિદ્યાર્થી ઉમેરવામાં ભૂલ: {e}"
+
+
+def local_get_class_enrolled_students(class_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+    SELECT cs.id as enrollment_id, cs.roll_no as class_roll_no, cs.student_id,
+           s.name, s.roll_no as student_roll_no, s.face_embedding
+    FROM class_students cs
+    JOIN students s ON cs.student_id = s.student_id
+    WHERE cs.class_id = ?
+    ORDER BY CAST(cs.roll_no AS INTEGER) ASC, cs.roll_no ASC
+    """, (class_id,))
+    rows = c.fetchall()
+    conn.close()
+
+    from src.utils.embedding_format import parse_embedding_payload, is_legacy_embedding
+
+    results = []
+    for r in rows:
+        stu_id = r['student_id']
+        name = r['name']
+        roll_no = r['class_roll_no'] or r['student_roll_no'] or str(stu_id)
+
+        emb_payload = r['face_embedding']
+        if emb_payload:
+            try:
+                emb_payload = json.loads(emb_payload)
+            except Exception:
+                pass
+
+        if emb_payload is None:
+            emb_status = 'missing'
+        elif is_legacy_embedding(emb_payload):
+            emb_status = 'legacy'
+        elif parse_embedding_payload(emb_payload):
+            emb_status = 'ok'
+        else:
+            emb_status = 'invalid'
+
+        results.append({
+            'student_id': stu_id,
+            'name': name,
+            'roll_no': str(roll_no),
+            'has_face': emb_status in ('ok', 'legacy'),
+            'embedding_status': emb_status,
+            'face_embedding': emb_payload,
+            'enrollment_id': r['enrollment_id'],
+        })
+    return results
+
+
+def local_unenroll_student_from_class(student_id, class_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("DELETE FROM class_students WHERE student_id = ? AND class_id = ?", (student_id, class_id))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def local_update_student_details(student_id, name, roll_no, class_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("UPDATE students SET name = ?, roll_no = ? WHERE student_id = ?", (name, roll_no, student_id))
+    c.execute("UPDATE class_students SET roll_no = ? WHERE student_id = ? AND class_id = ?",
+              (roll_no, student_id, class_id))
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ---------------- ATTENDANCE ----------------
+
+def local_create_attendance(logs):
+    conn = get_connection()
+    c = conn.cursor()
+    seen = set()
+    for l in logs:
+        sid = l['student_id']
+        cid = l.get('class_id')
+        ts = l.get('timestamp')
+        if (sid, ts) in seen:
+            continue
+        seen.add((sid, ts))
+        pres = 1 if l.get('is_present') else 0
+        c.execute("""
+        INSERT INTO attendance_logs (student_id, class_id, timestamp, is_present)
+        VALUES (?, ?, ?, ?)
+        """, (sid, cid, ts, pres))
+    conn.commit()
+    conn.close()
+    return logs
+
+
+def local_get_attendance_sessions_for_teacher(teacher_id):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("""
+    SELECT al.id, al.student_id, al.class_id, al.timestamp, al.is_present,
+           s.name as student_name, cs.roll_no as roll_no,
+           cls.name as class_name, cls.class_code
+    FROM attendance_logs al
+    JOIN classes cls ON al.class_id = cls.class_id
+    JOIN students s ON al.student_id = s.student_id
+    LEFT JOIN class_students cs ON (al.student_id = cs.student_id AND al.class_id = cs.class_id)
+    WHERE cls.teacher_id = ?
+    ORDER BY al.timestamp DESC
+    """, (teacher_id,))
+    rows = c.fetchall()
+    conn.close()
+
+    from src.database.db import parse_class_and_division, get_division_letter
+
+    sessions_map = {}
+    for r in rows:
+        cid = r['class_id']
+        ts = r['timestamp'] or ''
+        ts_key = ts[:16]
+        session_id = f"{cid}_{ts_key}"
+
+        if session_id not in sessions_map:
+            c_name = r['class_name'] or 'વર્ગ'
+            std, div = parse_class_and_division(c_name)
+            div_letter = get_division_letter(div)
+
+            parsed_date = "આજે"
+            parsed_time = "તાસ"
+            try:
+                dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                parsed_date = dt.strftime("%d-%m-%Y")
+                parsed_time = dt.strftime("%I:%M %p")
+            except Exception:
+                try:
+                    dt = datetime.strptime(ts[:19], "%Y-%m-%d %H:%M:%S")
+                    parsed_date = dt.strftime("%d-%m-%Y")
+                    parsed_time = dt.strftime("%I:%M %p")
+                except Exception:
+                    pass
+
+            sessions_map[session_id] = {
+                'session_id': session_id,
+                'class_id': cid,
+                'class_name': c_name,
+                'standard': std,
+                'division': div,
+                'division_letter': div_letter,
+                'ts_key': ts_key,
+                'timestamp_raw': ts,
+                'date_str': parsed_date,
+                'time_str': parsed_time,
+                'present_count': 0,
+                'total_count': 0,
+                'logs': [],
+            }
+
+        s_obj = sessions_map[session_id]
+        is_pres = bool(r['is_present'])
+        s_obj['total_count'] += 1
+        if is_pres:
+            s_obj['present_count'] += 1
+
+        s_obj['logs'].append({
+            'student_id': r['student_id'],
+            'student_name': r['student_name'] or f"વિદ્યાર્થી {r['student_id']}",
+            'roll_no': r['roll_no'] or str(r['student_id']),
+            'is_present': is_pres,
+        })
+
+    return sorted(list(sessions_map.values()), key=lambda x: x['timestamp_raw'], reverse=True)
+
+
+def local_delete_attendance_session(class_id, ts_key):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("DELETE FROM attendance_logs WHERE class_id = ? AND timestamp LIKE ?", (class_id, f"{ts_key}%"))
+    conn.commit()
+    conn.close()
+    return True

@@ -27,3 +27,5 @@ desktop.ini
 # Logs & Temporary files
 *.log
 *.tmp
+*.db
+*.sqlite3
