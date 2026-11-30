@@ -94,58 +94,144 @@ def style_dashboard_layout():
             padding: 1.2rem 1rem !important;
         }
 
-        /* Sleek Sidebar Navigation Buttons */
-        section[data-testid="stSidebar"] button {
-            border-radius: 12px !important;
-            font-size: 0.95rem !important;
-            font-weight: 600 !important;
-            padding: 0.65rem 1rem !important;
-            min-height: 44px !important;
-            text-align: left !important;
-            justify-content: flex-start !important;
-            margin-bottom: 0.35rem !important;
-            transition: all 0.15s ease-in-out !important;
+        /* Hide raw sidebar collapse text leak */
+        button[data-testid="stSidebarCollapseButton"] {
+            display: none !important;
         }
 
-        /* Sidebar Active Button Override */
+        /* Base button typography */
+        button {
+            font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif !important;
+            letter-spacing: 0.2px !important;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+        }
+
+        /* PRIMARY BLUE BUTTONS - CRISP WHITE TEXT ALWAYS */
+        button[data-testid="baseButton-primary"],
+        button[kind="primary"] {
+            background: #2563EB !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-radius: 12px !important;
+            font-weight: 700 !important;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28) !important;
+            min-height: 46px !important;
+        }
+
+        button[data-testid="baseButton-primary"] *,
+        button[kind="primary"] *,
+        button[data-testid="baseButton-primary"] p,
+        button[data-testid="baseButton-primary"] span,
+        button[kind="primary"] p,
+        button[kind="primary"] span {
+            color: #FFFFFF !important;
+            font-weight: 700 !important;
+            font-size: 0.95rem !important;
+        }
+
+        button[data-testid="baseButton-primary"]:hover,
+        button[kind="primary"]:hover {
+            background: #1D4ED8 !important;
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.38) !important;
+            transform: translateY(-1px) !important;
+        }
+
+        /* SECONDARY BUTTONS - CRISP WHITE WITH DARK HIGH-CONTRAST TEXT */
+        button[data-testid="baseButton-secondary"],
+        button[kind="secondary"] {
+            background: #FFFFFF !important;
+            border: 1.5px solid #CBD5E1 !important;
+            border-radius: 12px !important;
+            font-weight: 600 !important;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+            min-height: 46px !important;
+        }
+
+        button[data-testid="baseButton-secondary"] *,
+        button[kind="secondary"] *,
+        button[data-testid="baseButton-secondary"] p,
+        button[data-testid="baseButton-secondary"] span,
+        button[kind="secondary"] p,
+        button[kind="secondary"] span {
+            color: #0F172A !important;
+            font-weight: 600 !important;
+            font-size: 0.95rem !important;
+        }
+
+        button[data-testid="baseButton-secondary"]:hover,
+        button[kind="secondary"]:hover {
+            background: #F1F5F9 !important;
+            border-color: #94A3B8 !important;
+            transform: translateY(-1px) !important;
+        }
+
+        button[data-testid="baseButton-secondary"]:hover *,
+        button[kind="secondary"]:hover * {
+            color: #000000 !important;
+        }
+
+        /* TERTIARY BUTTONS */
+        button[data-testid="baseButton-tertiary"],
+        button[kind="tertiary"] {
+            background: #F8FAFC !important;
+            border: 1.5px solid #E2E8F0 !important;
+            border-radius: 10px !important;
+        }
+
+        button[data-testid="baseButton-tertiary"] *,
+        button[kind="tertiary"] * {
+            color: #2563EB !important;
+            font-weight: 700 !important;
+        }
+
+        /* SIDEBAR SPECIFIC BUTTON STYLING */
+        section[data-testid="stSidebar"] button {
+            border-radius: 12px !important;
+            min-height: 44px !important;
+            padding: 0.65rem 1rem !important;
+            text-align: left !important;
+            justify-content: flex-start !important;
+            margin-bottom: 0.4rem !important;
+        }
+
+        /* Sidebar Active Tab: Soft sky-blue pill with vibrant blue text */
         section[data-testid="stSidebar"] button[data-testid="baseButton-primary"],
         section[data-testid="stSidebar"] button[kind="primary"] {
             background: #EFF6FF !important;
-            color: #2563EB !important;
-            border: 1px solid #DBEAFE !important;
-            box-shadow: none !important;
-            font-weight: 700 !important;
-            justify-content: flex-start !important;
+            border: 1.5px solid #BFDBFE !important;
+            box-shadow: 0 1px 3px rgba(37, 99, 235, 0.1) !important;
         }
 
+        section[data-testid="stSidebar"] button[data-testid="baseButton-primary"] *,
+        section[data-testid="stSidebar"] button[kind="primary"] *,
         section[data-testid="stSidebar"] button[data-testid="baseButton-primary"] p,
         section[data-testid="stSidebar"] button[kind="primary"] p {
-            color: #2563EB !important;
+            color: #1D4ED8 !important;
             font-weight: 700 !important;
         }
 
-        /* Sidebar Inactive Button Override */
+        /* Sidebar Inactive Tab: Clean white button with bold dark slate text */
         section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"],
         section[data-testid="stSidebar"] button[kind="secondary"] {
-            background: transparent !important;
-            color: #475569 !important;
-            border: none !important;
+            background: #FFFFFF !important;
+            border: 1px solid #E2E8F0 !important;
             box-shadow: none !important;
-            font-weight: 500 !important;
-            justify-content: flex-start !important;
         }
 
+        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"] *,
+        section[data-testid="stSidebar"] button[kind="secondary"] *,
         section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"] p,
         section[data-testid="stSidebar"] button[kind="secondary"] p {
-            color: #475569 !important;
-            font-weight: 500 !important;
+            color: #334155 !important;
+            font-weight: 600 !important;
         }
 
         section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover {
-            background: #F8FAFC !important;
+            background: #F1F5F9 !important;
+            border-color: #CBD5E1 !important;
         }
 
-        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover p {
+        section[data-testid="stSidebar"] button[data-testid="baseButton-secondary"]:hover * {
             color: #0F172A !important;
         }
 
@@ -191,44 +277,6 @@ def style_dashboard_layout():
         input:focus {
             border-color: #2563EB !important;
             box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
-        }
-
-        /* Primary Blue Buttons */
-        button[data-testid="baseButton-primary"],
-        button[kind="primary"] {
-            background: #2563EB !important;
-            color: #FFFFFF !important;
-            border: none !important;
-            border-radius: 10px !important;
-            font-weight: 600 !important;
-            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28) !important;
-            transition: all 0.2s ease !important;
-        }
-
-        button[data-testid="baseButton-primary"]:hover,
-        button[kind="primary"]:hover {
-            background: #1D4ED8 !important;
-            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.38) !important;
-            transform: translateY(-1px) !important;
-        }
-
-        /* Secondary Clean White Buttons */
-        button[data-testid="baseButton-secondary"],
-        button[kind="secondary"] {
-            background: #FFFFFF !important;
-            color: #334155 !important;
-            border: 1.5px solid #E2E8F0 !important;
-            border-radius: 10px !important;
-            font-weight: 600 !important;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
-            transition: all 0.15s ease !important;
-        }
-
-        button[data-testid="baseButton-secondary"]:hover,
-        button[kind="secondary"]:hover {
-            background: #F8FAFC !important;
-            border-color: #CBD5E1 !important;
-            color: #0F172A !important;
         }
 
         /* Table Custom Styling */

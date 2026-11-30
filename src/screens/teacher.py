@@ -363,46 +363,38 @@ def view_dashboard():
     col_ai, col_qa = st.columns([1.25, 1.0])
 
     with col_ai:
-        st.markdown(
-            """
-            <div class="attend-card" style="padding: 28px 24px; min-height: 240px; display: flex; flex-direction: column; justify-content: space-between;">
-                <div>
-                    <div style="width: 44px; height: 44px; border-radius: 12px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 16px;">
-                        📸
-                    </div>
-                    <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 8px;">AI Attendance</div>
-                    <div style="font-size: 0.92rem; color: #64748B; line-height: 1.5; margin-bottom: 20px;">
-                        Upload a classroom photograph and let AI recognize registered students automatically.
-                    </div>
+        with st.container(border=True):
+            st.markdown(
+                """
+                <div style="width: 44px; height: 44px; border-radius: 12px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; margin-bottom: 14px;">
+                    📸
                 </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-        if st.button("Take Attendance  →", type="primary", key="dash_btn_take_att", width="stretch"):
-            st.session_state.active_nav = "attendance"
-            st.rerun()
+                <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 8px;">AI Attendance</div>
+                <div style="font-size: 0.92rem; color: #64748B; line-height: 1.5; margin-bottom: 22px;">
+                    Upload a classroom photograph and let AI recognize registered students automatically.
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+            if st.button("Take Attendance  →", type="primary", key="dash_btn_take_att", width="stretch"):
+                st.session_state.active_nav = "attendance"
+                st.rerun()
 
     with col_qa:
-        st.markdown(
-            """
-            <div class="attend-card" style="padding: 24px 24px 18px 24px; min-height: 240px; display: flex; flex-direction: column; justify-content: space-between;">
-                <div>
-                    <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Quick Actions</div>
-                    <div style="font-size: 0.88rem; color: #64748B; margin-bottom: 18px;">Manage your classroom easily.</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-        c_qa1, c_qa2 = st.columns(1)
-        with c_qa1:
+        with st.container(border=True):
+            st.markdown(
+                """
+                <div style="font-size: 1.25rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Quick Actions</div>
+                <div style="font-size: 0.88rem; color: #64748B; margin-bottom: 18px;">Manage your classroom easily.</div>
+                """,
+                unsafe_allow_html=True
+            )
             if st.button("➕  Add New Student  →", type="secondary", key="dash_btn_quick_add", width="stretch", help="Register student details and face photos"):
                 st.session_state.active_nav = "students"
                 st.session_state.show_add_student_dialog = True
                 st.rerun()
 
-        with c_qa2:
+            st.write("")
             if st.button("👁️  View Attendance  →", type="secondary", key="dash_btn_quick_view", width="stretch", help="Check previous attendance records"):
                 st.session_state.active_nav = "history"
                 st.rerun()
@@ -632,10 +624,10 @@ def view_attendance():
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
     # CARD 1: Class Details
-    st.markdown(
-        """
-        <div class="attend-card" style="padding: 22px 24px; margin-bottom: 20px;">
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+    with st.container(border=True):
+        st.markdown(
+            """
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
                 <div style="width: 38px; height: 38px; border-radius: 10px; background: #F5F3FF; color: #7C3AED; display: flex; align-items: center; justify-content: center; font-size: 1.2rem;">
                     🎓
                 </div>
@@ -644,30 +636,31 @@ def view_attendance():
                     <div style="font-size: 0.85rem; color: #64748B;">Choose the classroom for this attendance session.</div>
                 </div>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+            """,
+            unsafe_allow_html=True
+        )
 
-    c_cd1, c_cd2 = st.columns(2)
-    with c_cd1:
-        std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
-        chosen_std = st.selectbox("Standard / Class", options=standards, index=std_idx, key="att_std_sel")
-        st.session_state.selected_standard = chosen_std
+        c_cd1, c_cd2 = st.columns(2)
+        with c_cd1:
+            std_idx = standards.index(st.session_state.selected_standard) if st.session_state.selected_standard in standards else 0
+            chosen_std = st.selectbox("Standard / Class", options=standards, index=std_idx, key="att_std_sel")
+            st.session_state.selected_standard = chosen_std
 
-    with c_cd2:
-        div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
-        chosen_div = st.selectbox("Division", options=divisions, index=div_idx, key="att_div_sel")
-        st.session_state.selected_division = chosen_div
+        with c_cd2:
+            div_idx = divisions.index(st.session_state.selected_division) if st.session_state.selected_division in divisions else 0
+            chosen_div = st.selectbox("Division", options=divisions, index=div_idx, key="att_div_sel")
+            st.session_state.selected_division = chosen_div
 
     class_id = _resolve_or_create_class_id(teacher_id, chosen_std, chosen_div)
     enrolled_students = get_class_enrolled_students(class_id) if class_id else []
 
+    st.write("")
+
     # CARD 2: Classroom Photo
-    st.markdown(
-        """
-        <div class="attend-card" style="padding: 22px 24px; margin-top: 10px; margin-bottom: 16px;">
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+    with st.container(border=True):
+        st.markdown(
+            """
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
                 <div style="width: 38px; height: 38px; border-radius: 10px; background: #EFF6FF; color: #2563EB; display: flex; align-items: center; justify-content: center; font-size: 1.2rem;">
                     📷
                 </div>
@@ -676,35 +669,35 @@ def view_attendance():
                     <div style="font-size: 0.85rem; color: #64748B;">Upload a photo containing multiple students.</div>
                 </div>
             </div>
-            <div style="border: 2px dashed #CBD5E1; border-radius: 14px; padding: 32px 20px 20px 20px; text-align: center; background: #F8FAFC; margin-bottom: 16px;">
-                <div style="width: 48px; height: 48px; border-radius: 50%; background: #EFF6FF; color: #2563EB; display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 10px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);">
+            <div style="border: 2px dashed #CBD5E1; border-radius: 14px; padding: 26px 20px 18px 20px; text-align: center; background: #F8FAFC; margin-bottom: 14px;">
+                <div style="width: 48px; height: 48px; border-radius: 50%; background: #EFF6FF; color: #2563EB; display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 8px; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12);">
                     ↑
                 </div>
-                <div style="font-size: 1.1rem; font-weight: 700; color: #0F172A; margin-bottom: 4px;">Click to upload classroom photo</div>
+                <div style="font-size: 1.1rem; font-weight: 700; color: #0F172A; margin-bottom: 3px;">Click to upload classroom photo</div>
                 <div style="font-size: 0.85rem; color: #64748B; font-weight: 500;">JPG, JPEG or PNG</div>
                 <div style="font-size: 0.78rem; color: #94A3B8;">Maximum 20 MB</div>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-    photo_mode = st.radio("Input Source", options=["Upload Image File", "Use Camera"], horizontal=True, label_visibility="collapsed")
-    uploaded_image = None
-
-    if photo_mode == "Upload Image File":
-        uploaded_image = st.file_uploader(
-            "Upload classroom photo",
-            type=['jpg', 'jpeg', 'png'],
-            label_visibility="collapsed",
-            key="att_file_upload"
+            """,
+            unsafe_allow_html=True
         )
-    else:
-        uploaded_image = st.camera_input("Capture classroom photo", key="att_cam_upload")
 
-    st.write("")
+        photo_mode = st.radio("Input Source", options=["Upload Image File", "Use Camera"], horizontal=True, label_visibility="collapsed")
+        uploaded_image = None
 
-    if st.button("📷 Analyze Attendance", type="primary", key="btn_run_analysis", width="stretch"):
+        if photo_mode == "Upload Image File":
+            uploaded_image = st.file_uploader(
+                "Upload classroom photo",
+                type=['jpg', 'jpeg', 'png'],
+                label_visibility="collapsed",
+                key="att_file_upload"
+            )
+        else:
+            uploaded_image = st.camera_input("Capture classroom photo", key="att_cam_upload")
+
+        st.write("")
+        trigger_analysis = st.button("📷 Analyze Attendance", type="primary", key="btn_run_analysis", width="stretch")
+
+    if trigger_analysis:
         if not uploaded_image:
             st.error("Please upload or capture a classroom photo first.")
             return
