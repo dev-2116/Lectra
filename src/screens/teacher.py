@@ -32,6 +32,16 @@ from src.database.db import (
     update_student_details,
     update_student_face_embeddings,
     get_database_status,
+    get_notifications_for_teacher,
+    get_session_notification_summary_map,
+)
+from src.services.whatsapp_service import (
+    validate_and_normalize_whatsapp,
+    mask_phone_number,
+    notify_absent_students_for_session,
+    retry_notification_entry,
+    get_whatsapp_config,
+    is_whatsapp_configured,
 )
 from src.ui.base_layout import (
     style_dashboard_layout,
@@ -85,6 +95,8 @@ def teacher_screen():
         view_attendance()
     elif active_tab == 'history':
         view_history()
+    elif active_tab == 'notifications':
+        view_notifications()
 
 
 def _init_session_state():
@@ -96,6 +108,8 @@ def _init_session_state():
         'att_decisions': {},
         'att_editor_version': 0,
         'att_decision_snapshot': None,
+        'att_saved_banner': None,
+        'att_notif_summary': None,
         'show_add_student_dialog': False,
         'confirm_delete': None,
     }
@@ -191,6 +205,7 @@ def _render_sidebar():
             ("વિદ્યાર્થીઓ", "students", "👥"),
             ("હાજરી પૂરો", "attendance", "📸"),
             ("અહેવાલ અને ઇતિહાસ", "history", "🕒"),
+            ("WhatsApp સૂચનાઓ", "notifications", "📱"),
         ]
         for label, key, icon in nav_items:
             if st.button(f"{icon}  {label}", key=f"nav_{key}",
@@ -347,9 +362,10 @@ def view_dashboard():
         st.caption("પ્રત્યેક તાસ મુજબ ટકાવારી (છેલ્લા 12)")
         if class_sessions:
             recent = sorted(class_sessions, key=lambda s: s['timestamp_raw'])[-12:]
+            trend_labels = _unique_chart_labels([f"{s['date_str']} {s['time_str']}" for s in recent])
             trend = pd.DataFrame({
                 "હાજરી (%)": [round(s['present_count'] / s['total_count'] * 100, 1) if s['total_count'] else 0 for s in recent],
-            }, index=[f"{s['date_str']}\n{s['time_str']}" for s in recent])
+            }, index=trend_labels)
             st.bar_chart(trend, color=PRIMARY, height=280)
         else:
             empty_state("📈", "હજુ સુધી કોઈ હાજરી લેવાઈ નથી", "ટ્રેન્ડ જોવા માટે પ્રથમ હાજરી પૂરો.")
@@ -463,7 +479,10 @@ def view_students():
                     "નવા વિદ્યાર્થીને ફેસ આઈડી સાથે ઉમેરવા માટે ઉપર <b>➕ વિદ્યાર્થી ઉમેરો</b> પર ક્લિક કરો.")
         return
 
-    table_header(["વિદ્યાર્થી", "રોલ નંબર", "ધોરણ / વર્ગ", "ફેસ આઈડી સ્ટેટસ", "ક્રિયાઓ"], [2.4, 1.0, 1.0, 1.4, 0.9])
+    table_header(
+        ["વિદ્યાર્થી", "રોલ નંબર", "ધોરણ / વર્ગ", "વાલી WhatsApp", "ફેસ આઈડી સ્ટેટસ", "ક્રિયાઓ"],
+        [2.1, 0.8, 0.9, 1.3, 1.2, 0.9],
+    )
 
     for s in filtered_students:
         emb_status = s.get('embedding_status', 'missing')
@@ -476,8 +495,19 @@ def view_students():
         else:
             status_pill = pill("ફોટો નથી", "amber")
 
+        wa_num = s.get('parent_whatsapp')
+        wa_consent = s.get('whatsapp_consent', True)
+        if not wa_num:
+            wa_pill = pill("નંબર નથી", "amber")
+        elif not wa_consent:
+            wa_pill = pill(f"{mask_phone_number(wa_num)} (સંમતિ નથી)", "slate")
+        else:
+            wa_pill = pill(f"📱 {mask_phone_number(wa_num)}", "blue")
+
         with st.container():
-            col_s, col_r, col_c, col_st, col_act = st.columns([2.4, 1.0, 1.0, 1.4, 0.9], vertical_alignment="center")
+            col_s, col_r, col_c, col_wa, col_st, col_act = st.columns(
+                [2.1, 0.8, 0.9, 1.3, 1.2, 0.9], vertical_alignment="center"
+            )
             with col_s:
                 st.html(
                     f"""
@@ -494,6 +524,8 @@ def view_students():
                 st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.92rem;'>{s['roll_no']}</span>")
             with col_c:
                 st.html(pill(s['class_badge'], "slate"))
+            with col_wa:
+                st.html(wa_pill)
             with col_st:
                 st.html(status_pill)
             with col_act:
@@ -543,8 +575,19 @@ def add_student_dialog():
     teacher_id = teacher.get('teacher_id')
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
-    name = st.text_input("વિદ્યાર્થીનું પૂરું નામ", placeholder="દા.ત. રજપૂત આયુષી", key="dlg_add_name")
-    roll = st.text_input("રોલ નંબર", placeholder="દા.ત. 1", key="dlg_add_roll")
+    name = st.text_input("વિદ્યાર્થીનું પૂરું નામ *", placeholder="દા.ત. રજપૂત આયુષી", key="dlg_add_name")
+    roll = st.text_input("રોલ નંબર *", placeholder="દા.ત. 1", key="dlg_add_roll")
+    parent_wa = st.text_input(
+        "વાલીનો WhatsApp નંબર *",
+        placeholder="+919876543210 અથવા 10 અંકનો મોબાઇલ નંબર",
+        key="dlg_add_wa",
+        help="વિદ્યાર્થી ગેરહાજર હોય ત્યારે વાલીને WhatsApp સૂચના મોકલવા માટે ફરજિયાત છે.",
+    )
+    wa_consent = st.checkbox(
+        "વાલીએ WhatsApp દ્વારા ગેરહાજરી સૂચના મેળવવાની સંમતિ આપી છે (Parental Consent)",
+        value=True,
+        key="dlg_add_wa_consent",
+    )
 
     c1, c2 = st.columns(2)
     with c1:
@@ -562,6 +605,12 @@ def add_student_dialog():
         if not roll.strip():
             st.error("કૃપા કરીને રોલ નંબર દાખલ કરો.")
             return
+
+        wa_ok, norm_wa, wa_err = validate_and_normalize_whatsapp(parent_wa)
+        if not wa_ok:
+            st.error(wa_err)
+            return
+
         if not images:
             st.error("કૃપા કરીને ઓછામાં ઓછો એક ફેસ ફોટો આપો.")
             return
@@ -586,12 +635,19 @@ def add_student_dialog():
             payload = build_embedding_payload(embeddings)
             class_id = _resolve_or_create_class_id(teacher_id, sel_std, sel_div)
 
-            res, err = register_student_in_class(class_id, name.strip(), roll.strip(), payload)
+            res, err = register_student_in_class(
+                class_id,
+                name.strip(),
+                roll.strip(),
+                payload,
+                parent_whatsapp=norm_wa,
+                whatsapp_consent=wa_consent,
+            )
             if err:
                 st.error(err)
                 return
 
-            st.success(f"વિદ્યાર્થી '{name.strip()}' {len(embeddings)} ફેસ ફોટા સાથે સફળતાપૂર્વક નોંધાયા!")
+            st.success(f"વિદ્યાર્થી '{name.strip()}' {len(embeddings)} ફેસ ફોટા અને WhatsApp નંબર ({mask_phone_number(norm_wa)}) સાથે નોંધાયા!")
             time.sleep(0.9)
             st.rerun()
         except Exception as e:
@@ -600,10 +656,24 @@ def add_student_dialog():
 
 @st.dialog("✏️ વિદ્યાર્થી વિગત સુધારો")
 def edit_student_dialog(student):
+    teacher = st.session_state.teacher_data
+    teacher_id = teacher.get('teacher_id')
+
     st.write(f"વિગત સુધારો: **{student['name']}** — રોલ નં {student['roll_no']}, {student['class_badge']}")
 
-    new_name = st.text_input("વિદ્યાર્થીનું નામ", value=student['name'], key="edit_name_in")
-    new_roll = st.text_input("રોલ નંબર", value=student['roll_no'], key="edit_roll_in")
+    new_name = st.text_input("વિદ્યાર્થીનું નામ *", value=student['name'], key="edit_name_in")
+    new_roll = st.text_input("રોલ નંબર *", value=student['roll_no'], key="edit_roll_in")
+    new_wa = st.text_input(
+        "વાલીનો WhatsApp નંબર *",
+        value=student.get('parent_whatsapp') or "",
+        placeholder="+919876543210",
+        key="edit_wa_in",
+    )
+    new_consent = st.checkbox(
+        "વાલીએ WhatsApp દ્વારા ગેરહાજરી સૂચના મેળવવાની સંમતિ આપી છે (Parental Consent)",
+        value=bool(student.get('whatsapp_consent', True)),
+        key="edit_wa_consent",
+    )
 
     emb_status = student.get('embedding_status', 'missing')
     if emb_status == 'legacy':
@@ -618,14 +688,23 @@ def edit_student_dialog(student):
         if not new_name.strip() or not new_roll.strip():
             st.error("નામ અને રોલ નંબર ખાલી ન હોઈ શકે.")
             return
+
+        wa_ok, norm_wa, wa_err = validate_and_normalize_whatsapp(new_wa)
+        if not wa_ok:
+            st.error(wa_err)
+            return
+
         ok = update_student_details(
             student_id=student['student_id'],
             name=new_name.strip(),
             roll_no=new_roll.strip(),
             class_id=student['class_id'],
+            parent_whatsapp=norm_wa,
+            whatsapp_consent=new_consent,
+            teacher_id=teacher_id,
         )
         if not ok:
-            st.error("વિદ્યાર્થી અપડેટ કરવામાં નિષ્ફળ.")
+            st.error("વિદ્યાર્થી અપડેટ કરવામાં નિષ્ફળ અથવા તમને આ વર્ગ બદલવાની પરવાનગી નથી.")
             return
 
         if images:
@@ -644,7 +723,7 @@ def edit_student_dialog(student):
             except Exception as e:
                 st.error(f"વિગત સચવાઈ ગઈ પરંતુ ફેસ ડેટા અપડેટ ન થયો: {e}")
         else:
-            st.success("વિદ્યાર્થી વિગત સફળતાપૂર્વક સુધારી!")
+            st.success("વિદ્યાર્થી વિગત અને WhatsApp નંબર સફળતાપૂર્વક સુધારી!")
         time.sleep(0.7)
         st.rerun()
 
@@ -751,6 +830,48 @@ def view_attendance():
         badge="AI સ્માર્ટ ઓળખ",
     )
     st.write("")
+
+    saved_msg = st.session_state.get('att_saved_banner')
+    notif_summary = st.session_state.get('att_notif_summary')
+    if saved_msg:
+        c_msg, c_btn1, c_btn2 = st.columns([2.6, 1.0, 1.1], vertical_alignment="center")
+        with c_msg:
+            st.success(saved_msg, icon="✅")
+        with c_btn1:
+            if st.button("🕒 ઇતિહાસ જુઓ", key="att_go_history", type="primary", width="stretch"):
+                st.session_state.att_saved_banner = None
+                st.session_state.att_notif_summary = None
+                st.session_state.active_nav = "history"
+                st.rerun()
+        with c_btn2:
+            if st.button("📱 WhatsApp સ્થિતિ", key="att_go_notifs", type="secondary", width="stretch"):
+                st.session_state.att_saved_banner = None
+                st.session_state.att_notif_summary = None
+                st.session_state.active_nav = "notifications"
+                st.rerun()
+
+        if notif_summary is not None:
+            if notif_summary['absent_count'] == 0:
+                st.info("📱 બધા વિદ્યાર્થીઓ હાજર હોવાથી કોઈ વાલીને ગેરહાજરીનો WhatsApp સંદેશ મોકલવામાં આવ્યો નથી.", icon="🎉")
+            else:
+                parts = []
+                if notif_summary['sent']:
+                    parts.append(f"**{notif_summary['sent']}** મોકલાયા")
+                if notif_summary['duplicate_prevented']:
+                    parts.append(f"**{notif_summary['duplicate_prevented']}** ડુપ્લિકેટ અટકાવ્યા")
+                if notif_summary['skipped']:
+                    parts.append(f"**{notif_summary['skipped']}** છોડ્યા (નંબર/સંમતિ/API બાકી)")
+                if notif_summary['failed']:
+                    parts.append(f"**{notif_summary['failed']}** નિષ્ફળ (WhatsApp સૂચનાઓમાંથી ફરી પ્રયાસ કરો)")
+                summary_text = f"📱 ગેરહાજર ({notif_summary['absent_count']}) વિદ્યાર્થીઓના વાલીઓને WhatsApp જાણ: " + " · ".join(parts)
+                if notif_summary['failed']:
+                    st.warning(summary_text, icon="⚠️")
+                else:
+                    st.info(summary_text, icon="📱")
+
+        st.session_state.att_saved_banner = None
+        st.session_state.att_notif_summary = None
+        st.write("")
 
     standards, divisions, _ = _get_teacher_standards_and_divisions(teacher_id)
 
@@ -945,11 +1066,21 @@ def view_attendance():
 
     with c_act1:
         if st.button("💾 હાજરી સેવ કરો", type="primary", key="btn_confirm_att", width="stretch"):
+            if edited is None or edited.empty:
+                st.error("સેવ કરવા માટે કોઈ વિદ્યાર્થી મળ્યા નથી.")
+                return
             try:
-                ts = datetime.now().isoformat()
+                now_dt = datetime.now()
+                ts = now_dt.isoformat()
+                session_id = f"{result['class_id']}_{ts[:16]}"
+                att_date = now_dt.strftime("%Y-%m-%d")
+                disp_date = now_dt.strftime("%d-%m-%Y")
+
                 logs = [
                     {
                         'student_id': int(r['વિદ્યાર્થી આઈડી']),
+                        'student_name': str(r['વિદ્યાર્થીનું નામ']),
+                        'roll_no': str(r['રોલ નંબર']),
                         'class_id': result['class_id'],
                         'is_present': str(r['હાજરી (P/A)']).strip().upper() == 'P',
                         'timestamp': ts,
@@ -958,11 +1089,36 @@ def view_attendance():
                 ]
                 create_attendance(logs)
                 saved_present = sum(1 for l in logs if l['is_present'])
-                st.success(f"હાજરી સફળતાપૂર્વક સાચવી લીધી — કુલ {saved_present} હાજર / {len(logs)} વિદ્યાર્થીઓ.")
+                msg = f"હાજરી સફળતાપૂર્વક સાચવી લીધી — કુલ {saved_present} હાજર / {len(logs)} વિદ્યાર્થીઓ."
+
+                # Non-blocking automatic WhatsApp notification for absent students only
+                try:
+                    notif_summary = notify_absent_students_for_session(
+                        teacher_id=teacher_id,
+                        class_id=result['class_id'],
+                        class_name=result.get('class_label', 'વર્ગ'),
+                        logs=logs,
+                        enrolled_students=enrolled_now,
+                        session_id=session_id,
+                        attendance_date=att_date,
+                        date_str=disp_date,
+                    )
+                except Exception as notif_err:
+                    notif_summary = {
+                        "absent_count": sum(1 for l in logs if not l['is_present']),
+                        "sent": 0,
+                        "failed": 0,
+                        "skipped": 0,
+                        "duplicate_prevented": 0,
+                        "error": str(notif_err),
+                    }
+
+                st.session_state.att_saved_banner = msg
+                st.session_state.att_notif_summary = notif_summary
                 st.session_state.att_session = None
                 st.session_state.att_decisions = {}
                 st.session_state.att_final_df = None
-                time.sleep(1)
+                st.toast(msg, icon="✅")
                 st.rerun()
             except Exception as e:
                 st.error(f"હાજરી સાચવવામાં ભૂલ: {e}")
@@ -991,6 +1147,17 @@ def _roll_sort_key(s):
         return (0, int(s['roll_no']))
     except (ValueError, TypeError):
         return (1, str(s['roll_no']))
+
+
+def _unique_chart_labels(labels):
+    """Ensures bar_chart index labels remain unique if two sessions happen in the same minute."""
+    seen = {}
+    out = []
+    for lbl in labels:
+        cnt = seen.get(lbl, 0) + 1
+        seen[lbl] = cnt
+        out.append(lbl if cnt == 1 else f"{lbl} ({cnt})")
+    return out
 
 
 # ================= PAGE 4: REPORTS & HISTORY =================
@@ -1048,22 +1215,38 @@ def view_history():
     st.write("")
     st.html("##### 📈 પ્રત્યેક તાસ મુજબ હાજરી ટકાવારી")
     if filtered:
-        chart_data = pd.DataFrame({
-            "હાજરી (%)": rates,
-        }, index=[f"{s['date_str']} {s['time_str']}" for s in filtered if s['total_count']])
-        if len(chart_data):
+        sessions_with_data = [s for s in filtered if s['total_count']]
+        if sessions_with_data:
+            chart_labels = _unique_chart_labels([f"{s['date_str']} {s['time_str']}" for s in sessions_with_data])
+            chart_data = pd.DataFrame({
+                "હાજરી (%)": [round(s['present_count'] / s['total_count'] * 100, 1) for s in sessions_with_data],
+            }, index=chart_labels)
             st.bar_chart(chart_data, color=PRIMARY, height=240)
         else:
             st.caption("કોઈ રેકોર્ડ મળ્યા નથી.")
     st.write("")
 
     # Sessions table
-    table_header(["તારીખ", "ધોરણ / વર્ગ", "હાજર / કુલ", "સમય", "ક્રિયાઓ"], [1.6, 1.6, 1.4, 1.2, 2.0])
+    notif_summary_map = get_session_notification_summary_map(teacher_id)
+    table_header(["તારીખ", "ધોરણ / વર્ગ", "હાજર / કુલ", "WhatsApp", "સમય", "ક્રિયાઓ"], [1.4, 1.4, 1.3, 1.2, 1.0, 1.9])
     for sess in filtered:
         rate = round(sess['present_count'] / sess['total_count'] * 100) if sess['total_count'] else 0
         rate_tone = "green" if rate >= 75 else ("amber" if rate >= 50 else "red")
+        ns = notif_summary_map.get(sess['session_id'])
+        absent_in_sess = max(sess['total_count'] - sess['present_count'], 0)
+        if absent_in_sess == 0:
+            wa_sess_pill = pill("બધા હાજર", "slate")
+        elif not ns:
+            wa_sess_pill = pill("સૂચના બાકી", "slate")
+        elif ns['failed'] > 0:
+            wa_sess_pill = pill(f"⚠️ {ns['sent']}/{ns['total']} મોકલ્યા", "red")
+        elif ns['sent'] > 0:
+            wa_sess_pill = pill(f"📱 {ns['sent']}/{ns['total']} મોકલ્યા", "green")
+        else:
+            wa_sess_pill = pill(f"⏭ {ns['skipped']} છોડ્યા", "amber")
+
         with st.container():
-            c_d, c_c, c_v, c_t, c_act = st.columns([1.6, 1.6, 1.4, 1.2, 2.0], vertical_alignment="center")
+            c_d, c_c, c_v, c_w, c_t, c_act = st.columns([1.4, 1.4, 1.3, 1.2, 1.0, 1.9], vertical_alignment="center")
             with c_d:
                 st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.92rem;'>📅 {sess['date_str']}</span>")
             with c_c:
@@ -1075,6 +1258,8 @@ def view_history():
                 st.html(
                     pill(f"{sess['present_count']}/{sess['total_count']} · {rate}%", rate_tone)
                 )
+            with c_w:
+                st.html(wa_sess_pill)
             with c_t:
                 st.html(f"<span style='font-size:.9rem;color:{TEXT_MUTED};'>{sess['time_str']}</span>")
             with c_act:
@@ -1094,10 +1279,11 @@ def view_history():
                         }
                         for l in sess['logs']
                     ])
+                    safe_ts = str(sess['ts_key']).replace(':', '-')
                     st.download_button(
                         "📥 એક્સેલ",
                         data=generate_excel_bytes(sess_df, sheet_name="હાજરી_વિગત"),
-                        file_name=f"Attendance_{sess['standard']}_{sess['division_letter']}_{sess['ts_key']}.xlsx",
+                        file_name=f"Attendance_{sess['standard']}_{sess['division_letter']}_{safe_ts}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         key=f"dl_sess_{sess['session_id']}",
                     )
@@ -1112,14 +1298,15 @@ def view_history():
 @st.dialog("📋 હાજરી વિગત")
 def view_session_dialog(session):
     st.html(
-        f"### {session['standard']} — {session['division']}"
-        f"<div style='font-size:.85rem;color:{TEXT_MUTED};'>{session['date_str']} · {session['time_str']}</div>"
+        f"<h3 style='margin:0 0 4px 0;color:{TEXT};'>{session['standard']} — {session['division']}</h3>"
+        f"<div style='font-size:.85rem;color:{TEXT_MUTED};margin-bottom:8px;'>{session['date_str']} · {session['time_str']}</div>"
     )
     st.html(
         pill(f"હાજર {session['present_count']}", "green") + "  " +
         pill(f"ગેરહાજર {session['total_count'] - session['present_count']}", "red") + "  " +
         pill(f"કુલ {session['total_count']}", "slate")
     )
+    sorted_logs = sorted(session['logs'], key=_roll_sort_key)
     rows = [
         {
             'રોલ નંબર': l['roll_no'],
@@ -1127,9 +1314,138 @@ def view_session_dialog(session):
             'હાજરી': 'P' if l['is_present'] else 'A',
             'સ્થિતિ': 'હાજર' if l['is_present'] else 'ગેરહાજર',
         }
-        for l in session['logs']
+        for l in sorted_logs
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+
+# ================= PAGE 5: WHATSAPP NOTIFICATIONS =================
+
+def view_notifications():
+    teacher = st.session_state.teacher_data
+    teacher_id = teacher.get('teacher_id')
+
+    col_n1, col_n2 = st.columns([2.4, 1.0], vertical_alignment="center")
+    with col_n1:
+        page_header(
+            "WhatsApp સૂચનાઓ",
+            "ગેરહાજર વિદ્યાર્થીઓના વાલીઓને મોકલેલા WhatsApp સંદેશાઓની સ્થિતિ અને ઇતિહાસ.",
+            badge="Meta Cloud API",
+        )
+    with col_n2:
+        if st.button("🔄 રીફ્રેશ", key="notif_btn_ref", width="stretch"):
+            st.rerun()
+
+    st.write("")
+
+    cfg = get_whatsapp_config()
+    ready, missing = is_whatsapp_configured(cfg)
+    if not ready:
+        st.warning(
+            f"⚠️ Meta WhatsApp Business Cloud API ક્રેડેન્શિયલ્સ હજુ સેટ કરેલ નથી ({', '.join(missing)}). "
+            "એન્વાયર્નમેન્ટ વેરિએબલ્સ (`.env` અથવા સિસ્ટમ env vars) સેટ કર્યા પછી જ વાસ્તવિક WhatsApp સંદેશા જશે.",
+            icon="🔐",
+        )
+
+    all_notifs = get_notifications_for_teacher(teacher_id)
+    sent_cnt = sum(1 for n in all_notifs if n.get('status') == 'sent')
+    failed_cnt = sum(1 for n in all_notifs if n.get('status') == 'failed')
+    skipped_cnt = sum(1 for n in all_notifs if n.get('status') == 'skipped')
+    attempted = sent_cnt + failed_cnt
+    rate_pct = round((sent_cnt / attempted) * 100, 1) if attempted else 0.0
+
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        st.html(stat_card("✅", "મોકલાયેલ (Sent)", sent_cnt, "વાલીઓને પહોંચ્યા", "green"))
+    with k2:
+        st.html(stat_card("❌", "નિષ્ફળ (Failed)", failed_cnt, "ફરી પ્રયાસ કરી શકાય", "red"))
+    with k3:
+        st.html(stat_card("⏭️", "છોડેલા (Skipped)", skipped_cnt, "નંબર/સંમતિ/API બાકી", "amber"))
+    with k4:
+        st.html(stat_card("🎯", "સફળતા દર", f"{rate_pct}%", f"{attempted} પ્રયાસોમાંથી", "blue"))
+
+    st.write("")
+
+    if not all_notifs:
+        empty_state(
+            "📱",
+            "હજુ સુધી કોઈ WhatsApp સૂચના નથી",
+            "જ્યારે તમે હાજરી સેવ કરશો ત્યારે ગેરહાજર વિદ્યાર્થીઓના વાલીઓને મોકલેલી સૂચનાઓ અહીં દેખાશે.",
+        )
+        return
+
+    status_options = {
+        "બધી સ્થિતિ": "all",
+        "મોકલાયેલ (Sent)": "sent",
+        "નિષ્ફળ (Failed)": "failed",
+        "છોડેલા (Skipped)": "skipped",
+    }
+    class_names = sorted({n.get('class_name') or 'વર્ગ' for n in all_notifs})
+
+    f1, f2, _ = st.columns([1.4, 1.4, 1.4])
+    with f1:
+        sel_status_label = st.selectbox("સ્થિતિ મુજબ ફિલ્ટર", options=list(status_options.keys()), key="notif_status_filter")
+    with f2:
+        sel_class_name = st.selectbox("ધોરણ / વર્ગ", options=["બધા વર્ગો"] + class_names, key="notif_class_filter")
+
+    sel_status = status_options[sel_status_label]
+    filtered = all_notifs
+    if sel_status != "all":
+        filtered = [n for n in filtered if n.get('status') == sel_status]
+    if sel_class_name != "બધા વર્ગો":
+        filtered = [n for n in filtered if (n.get('class_name') or 'વર્ગ') == sel_class_name]
+
+    if not filtered:
+        empty_state("🔍", "પસંદ કરેલ ફિલ્ટર મુજબ કોઈ સૂચના નથી", "ફિલ્ટર બદલીને ફરી પ્રયાસ કરો.")
+        return
+
+    table_header(
+        ["વિદ્યાર્થી અને વર્ગ", "વાલી WhatsApp", "તારીખ અને વિગત", "સ્થિતિ", "ક્રિયા"],
+        [1.8, 1.2, 2.3, 1.1, 0.9],
+    )
+
+    for n in filtered:
+        st_val = n.get('status', 'pending')
+        if st_val == 'sent':
+            st_pill = pill("✅ મોકલાયો", "green")
+        elif st_val == 'failed':
+            st_pill = pill("❌ નિષ્ફળ", "red")
+        elif st_val == 'skipped':
+            st_pill = pill("⏭️ છોડ્યો", "amber")
+        else:
+            st_pill = pill("⏳ બાકી", "slate")
+
+        masked_phone = mask_phone_number(n.get('recipient_phone'))
+        detail_note = n.get('error_message') or (f"ID: {str(n['wa_message_id'])[:18]}…" if n.get('wa_message_id') else "")
+
+        with st.container():
+            c_stu, c_ph, c_msg, c_st, c_act = st.columns([1.8, 1.2, 2.3, 1.1, 0.9], vertical_alignment="center")
+            with c_stu:
+                st.html(
+                    f"<div style='font-weight:700;color:{TEXT};font-size:.92rem;'>{n.get('student_name', 'વિદ્યાર્થી')}</div>"
+                    f"<div style='font-size:.76rem;color:{TEXT_MUTED};'>{n.get('class_name', 'વર્ગ')}</div>"
+                )
+            with c_ph:
+                st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.86rem;'>{masked_phone}</span>")
+            with c_msg:
+                st.html(
+                    f"<div style='font-size:.82rem;color:{TEXT_BODY};'>{n.get('message_preview') or n.get('attendance_date')}</div>"
+                    + (f"<div style='font-size:.74rem;color:{TEXT_MUTED};margin-top:2px;'>{detail_note}</div>" if detail_note else "")
+                )
+            with c_st:
+                st.html(st_pill)
+            with c_act:
+                if st_val in ('failed', 'skipped'):
+                    if st.button("🔄 ફરી પ્રયાસ", key=f"retry_notif_{n['id']}", help="વાલીને WhatsApp સૂચના ફરી મોકલો"):
+                        ok, rmsg = retry_notification_entry(n['id'], teacher_id)
+                        if ok:
+                            st.toast(rmsg, icon="✅")
+                        else:
+                            st.toast(rmsg, icon="⚠️")
+                        st.rerun()
+                else:
+                    st.html(f"<span style='font-size:.76rem;color:{TEXT_MUTED};'>પ્રયાસ: {int(n.get('retry_count') or 0) + 1}</span>")
+            row_divider()
 
 
 @st.dialog("⚙️ શાળા અને એકાઉન્ટ સેટિંગ્સ")
@@ -1156,6 +1472,24 @@ def school_settings_dialog():
             st.rerun()
         else:
             st.error("વર્ગ બનાવવામાં નિષ્ફળ.")
+
+    st.divider()
+    st.markdown("##### 📱 Meta WhatsApp Business Cloud API")
+    wa_cfg = get_whatsapp_config()
+    wa_ready, wa_missing = is_whatsapp_configured(wa_cfg)
+    if wa_ready:
+        st.success(
+            f"WhatsApp API સક્રિય છે · ટેમ્પલેટ: **{wa_cfg['template_name']}** ({wa_cfg['template_language']}) · API: {wa_cfg['api_version']}",
+            icon="✅",
+        )
+    else:
+        st.warning(
+            f"WhatsApp API ગોઠવેલ નથી — ખૂટતા Env Vars: `{', '.join(wa_missing)}`",
+            icon="⚠️",
+        )
+    st.caption(
+        "સુરક્ષા માટે API ટોકન માત્ર એન્વાયર્નમેન્ટ વેરિએબલ્સ (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) માં જ રાખો."
+    )
 
     st.divider()
     st.markdown("##### AI ઓળખ સિસ્ટમ રૂપરેખા")

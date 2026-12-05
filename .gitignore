@@ -10,8 +10,11 @@ venv/
 ENV/
 env/
 
-# Streamlit secrets (Contains private API keys & Supabase credentials)
+# Streamlit secrets & local environment files (Contains private API keys & credentials)
 .streamlit/secrets.toml
+.env
+.env.*
+!.env.example
 
 # Operating System Files
 .DS_Store

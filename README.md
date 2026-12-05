@@ -256,6 +256,25 @@ all photos, and `create_attendance` drops duplicate rows per student at insert t
 
 ---
 
+## 📱 WhatsApp Absence Notifications (Meta Cloud API)
+
+Lectra automatically notifies parents/guardians via the official **Meta WhatsApp Business Cloud API** when a teacher confirms attendance and a student is marked **Absent**:
+
+1. **Run the Supabase SQL migration** — execute `migrations/001_whatsapp_notifications.sql` in your Supabase SQL Editor to add `parent_whatsapp` and `whatsapp_consent` to `students` and create the `notification_logs` table (with duplicate-prevention unique indexing).
+2. **Set environment variables** (copy `.env.example` to `.env` or set in your host environment — never commit secrets):
+   - `WHATSAPP_ACCESS_TOKEN`: Permanent Meta Cloud API token
+   - `WHATSAPP_PHONE_NUMBER_ID`: WhatsApp Business Phone Number ID
+   - `WHATSAPP_TEMPLATE_NAME`: Approved template name (default: `student_absence_alert`)
+   - `WHATSAPP_TEMPLATE_LANGUAGE`: Template language code (default: `en`)
+   - `WHATSAPP_API_VERSION`: Graph API version (default: `v21.0`)
+3. **Create an approved `UTILITY` template** in Meta WhatsApp Manager with 4 body variables:
+   - `{{1}}` Student Name
+   - `{{2}}` Class / Subject
+   - `{{3}}` Date
+   - `{{4}}` Attendance Status (`Absent (ગેરહાજર)`)
+
+---
+
 ## ⚠️ Accuracy Notes (honest expectations)
 
 - Recognition accuracy depends on photo quality: faces below ~36 px, heavy motion

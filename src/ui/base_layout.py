@@ -262,18 +262,21 @@ def style_dashboard_layout():
         div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"],
         div[data-testid="stHorizontalBlock"] button[key*="del_sess_"],
         div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"],
-        div[data-testid="stHorizontalBlock"] button[key*="btn_del_"] {{
+        div[data-testid="stHorizontalBlock"] button[key*="btn_del_"],
+        div[data-testid="stHorizontalBlock"] button[key*="retry_notif_"] {{
             min-height: 34px !important;
             padding: 2px 12px !important;
             font-size: .82rem !important;
             border-radius: 9px !important;
         }}
         div[data-testid="stHorizontalBlock"] button[key*="btn_view_"],
-        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"] {{
+        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"],
+        div[data-testid="stHorizontalBlock"] button[key*="retry_notif_"] {{
             background: {PRIMARY_SOFT} !important; border: 1px solid {PRIMARY_BORDER} !important;
         }}
         div[data-testid="stHorizontalBlock"] button[key*="btn_view_"] p,
-        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"] p {{ color: {PRIMARY} !important; }}
+        div[data-testid="stHorizontalBlock"] button[key*="btn_edit_"] p,
+        div[data-testid="stHorizontalBlock"] button[key*="retry_notif_"] p {{ color: {PRIMARY} !important; }}
         div[data-testid="stHorizontalBlock"] button[key*="dl_sess_"] {{
             background: {SUCCESS_SOFT} !important; border: 1px solid #A7F3D0 !important;
         }}

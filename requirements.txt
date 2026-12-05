@@ -5,6 +5,8 @@ numpy
 pandas
 openpyxl
 pillow
+requests
+python-dotenv
 
 # FACE RECOGNITION — InsightFace (SCRFD detection + ArcFace recognition, 512D)
 insightface
