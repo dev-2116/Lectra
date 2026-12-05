@@ -36,17 +36,21 @@ def init_db():
         name TEXT NOT NULL,
         roll_no TEXT,
         face_embedding TEXT,
-        parent_whatsapp TEXT,
-        whatsapp_consent INTEGER DEFAULT 1
+        parent_mobile TEXT,
+        sms_consent INTEGER DEFAULT 1
     )
     """)
     # Safe column migration for existing SQLite databases
     c.execute("PRAGMA table_info(students)")
     existing_stu_cols = {row[1] for row in c.fetchall()}
-    if "parent_whatsapp" not in existing_stu_cols:
-        c.execute("ALTER TABLE students ADD COLUMN parent_whatsapp TEXT")
-    if "whatsapp_consent" not in existing_stu_cols:
-        c.execute("ALTER TABLE students ADD COLUMN whatsapp_consent INTEGER DEFAULT 1")
+    if "parent_mobile" not in existing_stu_cols:
+        c.execute("ALTER TABLE students ADD COLUMN parent_mobile TEXT")
+        if "parent_whatsapp" in existing_stu_cols:
+            c.execute("UPDATE students SET parent_mobile = parent_whatsapp WHERE parent_whatsapp IS NOT NULL")
+    if "sms_consent" not in existing_stu_cols:
+        c.execute("ALTER TABLE students ADD COLUMN sms_consent INTEGER DEFAULT 1")
+        if "whatsapp_consent" in existing_stu_cols:
+            c.execute("UPDATE students SET sms_consent = COALESCE(whatsapp_consent, 1)")
 
     c.execute("""
     CREATE TABLE IF NOT EXISTS classes (
@@ -74,30 +78,33 @@ def init_db():
         is_present INTEGER DEFAULT 0
     )
     """)
+    c.execute("DROP TABLE IF EXISTS notification_logs")
     c.execute("""
-    CREATE TABLE IF NOT EXISTS notification_logs (
+    CREATE TABLE IF NOT EXISTS sms_notification_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         student_id INTEGER NOT NULL,
         student_name TEXT,
         class_id INTEGER,
         class_name TEXT,
         teacher_id INTEGER,
-        session_id TEXT NOT NULL,
+        attendance_session_id TEXT NOT NULL,
         attendance_date TEXT NOT NULL,
         dedup_key TEXT NOT NULL,
-        recipient_phone TEXT,
-        template_name TEXT,
-        message_preview TEXT,
-        status TEXT NOT NULL,
-        wa_message_id TEXT,
+        recipient_mobile TEXT,
+        sender_id TEXT,
+        route TEXT,
+        message_text TEXT,
+        message_status TEXT NOT NULL,
+        provider_request_id TEXT,
+        provider_response TEXT,
         error_message TEXT,
         retry_count INTEGER DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )
     """)
-    c.execute("CREATE INDEX IF NOT EXISTS idx_local_notif_dedup ON notification_logs(dedup_key, status)")
-    c.execute("CREATE INDEX IF NOT EXISTS idx_local_notif_teacher ON notification_logs(teacher_id, created_at)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_local_sms_dedup ON sms_notification_logs(dedup_key, message_status)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_local_sms_teacher ON sms_notification_logs(teacher_id, created_at)")
     conn.commit()
     conn.close()
 
@@ -275,12 +282,12 @@ def local_register_student_in_class(
     roll_no,
     face_embedding,
     student_id=None,
-    parent_whatsapp=None,
-    whatsapp_consent=True,
+    parent_mobile=None,
+    sms_consent=True,
 ):
     clean_name = str(name).strip()
     clean_roll = str(roll_no).strip()
-    consent_int = 1 if whatsapp_consent else 0
+    consent_int = 1 if sms_consent else 0
 
     if student_id is None and local_check_roll_no_exists_in_class(class_id, clean_roll):
         return None, f"રોલ નંબર '{clean_roll}' આ વર્ગમાં પહેલેથી જ ફાળવાયેલો છે."
@@ -295,24 +302,24 @@ def local_register_student_in_class(
                 c.execute(
                     """UPDATE students
                        SET name = ?, roll_no = ?, face_embedding = ?,
-                           parent_whatsapp = COALESCE(?, parent_whatsapp),
-                           whatsapp_consent = ?
+                           parent_mobile = COALESCE(?, parent_mobile),
+                           sms_consent = ?
                        WHERE student_id = ?""",
-                    (clean_name, clean_roll, emb_str, parent_whatsapp, consent_int, student_id),
+                    (clean_name, clean_roll, emb_str, parent_mobile, consent_int, student_id),
                 )
             else:
                 c.execute(
                     """INSERT INTO students
-                       (student_id, name, roll_no, face_embedding, parent_whatsapp, whatsapp_consent)
+                       (student_id, name, roll_no, face_embedding, parent_mobile, sms_consent)
                        VALUES (?, ?, ?, ?, ?, ?)""",
-                    (student_id, clean_name, clean_roll, emb_str, parent_whatsapp, consent_int),
+                    (student_id, clean_name, clean_roll, emb_str, parent_mobile, consent_int),
                 )
             sid = student_id
         else:
             c.execute(
-                """INSERT INTO students (name, roll_no, face_embedding, parent_whatsapp, whatsapp_consent)
+                """INSERT INTO students (name, roll_no, face_embedding, parent_mobile, sms_consent)
                    VALUES (?, ?, ?, ?, ?)""",
-                (clean_name, clean_roll, emb_str, parent_whatsapp, consent_int),
+                (clean_name, clean_roll, emb_str, parent_mobile, consent_int),
             )
             sid = c.lastrowid
 
@@ -321,7 +328,6 @@ def local_register_student_in_class(
             (class_id, sid, clean_roll),
         )
 
-        # Backfill past sessions as absent only for newly created local-only students
         if student_id is None:
             c.execute("SELECT DISTINCT timestamp FROM attendance_logs WHERE class_id = ?", (class_id,))
             past_ts = [r[0] for r in c.fetchall()]
@@ -336,8 +342,8 @@ def local_register_student_in_class(
             'name': clean_name,
             'roll_no': clean_roll,
             'face_embedding': face_embedding,
-            'parent_whatsapp': parent_whatsapp,
-            'whatsapp_consent': bool(consent_int),
+            'parent_mobile': parent_mobile,
+            'sms_consent': bool(consent_int),
         }, None
     except Exception as e:
         conn.close()
@@ -350,7 +356,7 @@ def local_get_class_enrolled_students(class_id):
     c.execute("""
     SELECT cs.id as enrollment_id, cs.roll_no as class_roll_no, cs.student_id,
            s.name, s.roll_no as student_roll_no, s.face_embedding,
-           s.parent_whatsapp, s.whatsapp_consent
+           s.parent_mobile, s.sms_consent
     FROM class_students cs
     JOIN students s ON cs.student_id = s.student_id
     WHERE cs.class_id = ?
@@ -383,7 +389,7 @@ def local_get_class_enrolled_students(class_id):
         else:
             emb_status = 'invalid'
 
-        consent_raw = r['whatsapp_consent']
+        consent_raw = r['sms_consent']
         consent = True if consent_raw is None else bool(consent_raw)
 
         results.append({
@@ -393,8 +399,8 @@ def local_get_class_enrolled_students(class_id):
             'has_face': emb_status in ('ok', 'legacy'),
             'embedding_status': emb_status,
             'face_embedding': emb_payload,
-            'parent_whatsapp': r['parent_whatsapp'],
-            'whatsapp_consent': consent,
+            'parent_mobile': r['parent_mobile'],
+            'sms_consent': consent,
             'enrollment_id': r['enrollment_id'],
         })
     return results
@@ -409,21 +415,21 @@ def local_unenroll_student_from_class(student_id, class_id):
     return True
 
 
-def local_update_student_details(student_id, name, roll_no, class_id, parent_whatsapp=None, whatsapp_consent=None):
+def local_update_student_details(student_id, name, roll_no, class_id, parent_mobile=None, sms_consent=None):
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT student_id FROM students WHERE student_id = ?", (student_id,))
     if c.fetchone():
         c.execute("UPDATE students SET name = ?, roll_no = ? WHERE student_id = ?", (name, roll_no, student_id))
-        if parent_whatsapp is not None:
-            c.execute("UPDATE students SET parent_whatsapp = ? WHERE student_id = ?", (parent_whatsapp, student_id))
-        if whatsapp_consent is not None:
-            c.execute("UPDATE students SET whatsapp_consent = ? WHERE student_id = ?",
-                      (1 if whatsapp_consent else 0, student_id))
+        if parent_mobile is not None:
+            c.execute("UPDATE students SET parent_mobile = ? WHERE student_id = ?", (parent_mobile, student_id))
+        if sms_consent is not None:
+            c.execute("UPDATE students SET sms_consent = ? WHERE student_id = ?",
+                      (1 if sms_consent else 0, student_id))
     else:
         c.execute(
-            "INSERT INTO students (student_id, name, roll_no, parent_whatsapp, whatsapp_consent) VALUES (?, ?, ?, ?, ?)",
-            (student_id, name, roll_no, parent_whatsapp, 1 if (whatsapp_consent is None or whatsapp_consent) else 0),
+            "INSERT INTO students (student_id, name, roll_no, parent_mobile, sms_consent) VALUES (?, ?, ?, ?, ?)",
+            (student_id, name, roll_no, parent_mobile, 1 if (sms_consent is None or sms_consent) else 0),
         )
     if class_id:
         c.execute("UPDATE class_students SET roll_no = ? WHERE student_id = ? AND class_id = ?",
@@ -565,30 +571,36 @@ def local_delete_attendance_session(class_id, ts_key):
     return True
 
 
-# ---------------- WHATSAPP NOTIFICATION LOGS ----------------
+# ---------------- SMS NOTIFICATION LOGS ----------------
 
-def local_has_sent_notification(dedup_key):
+def local_has_sent_sms_notification(dedup_key):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id FROM notification_logs WHERE dedup_key = ? AND status = 'sent' LIMIT 1", (dedup_key,))
+    c.execute(
+        "SELECT id FROM sms_notification_logs WHERE dedup_key = ? AND message_status = 'sent' LIMIT 1",
+        (dedup_key,),
+    )
     row = c.fetchone()
     conn.close()
     return row is not None
 
 
-def local_create_notification_log(entry, notif_id=None):
+def local_create_sms_notification_log(entry, notif_id=None):
     now_iso = datetime.now().isoformat()
+    resp_raw = entry.get('provider_response')
+    resp_str = json.dumps(resp_raw) if isinstance(resp_raw, (dict, list)) else resp_raw
+
     conn = get_connection()
     c = conn.cursor()
     try:
         if notif_id is not None:
             c.execute("""
-            INSERT OR REPLACE INTO notification_logs (
+            INSERT OR REPLACE INTO sms_notification_logs (
                 id, student_id, student_name, class_id, class_name, teacher_id,
-                session_id, attendance_date, dedup_key, recipient_phone,
-                template_name, message_preview, status, wa_message_id,
-                error_message, retry_count, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                attendance_session_id, attendance_date, dedup_key, recipient_mobile,
+                sender_id, route, message_text, message_status, provider_request_id,
+                provider_response, error_message, retry_count, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 notif_id,
                 entry.get('student_id'),
@@ -596,14 +608,16 @@ def local_create_notification_log(entry, notif_id=None):
                 entry.get('class_id'),
                 entry.get('class_name'),
                 entry.get('teacher_id'),
-                entry.get('session_id'),
+                entry.get('attendance_session_id'),
                 entry.get('attendance_date'),
                 entry.get('dedup_key'),
-                entry.get('recipient_phone'),
-                entry.get('template_name'),
-                entry.get('message_preview'),
-                entry.get('status', 'pending'),
-                entry.get('wa_message_id'),
+                entry.get('recipient_mobile'),
+                entry.get('sender_id'),
+                entry.get('route'),
+                entry.get('message_text'),
+                entry.get('message_status', 'pending'),
+                entry.get('provider_request_id'),
+                resp_str,
                 entry.get('error_message'),
                 int(entry.get('retry_count') or 0),
                 entry.get('created_at') or now_iso,
@@ -612,26 +626,28 @@ def local_create_notification_log(entry, notif_id=None):
             rid = notif_id
         else:
             c.execute("""
-            INSERT INTO notification_logs (
+            INSERT INTO sms_notification_logs (
                 student_id, student_name, class_id, class_name, teacher_id,
-                session_id, attendance_date, dedup_key, recipient_phone,
-                template_name, message_preview, status, wa_message_id,
-                error_message, retry_count, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                attendance_session_id, attendance_date, dedup_key, recipient_mobile,
+                sender_id, route, message_text, message_status, provider_request_id,
+                provider_response, error_message, retry_count, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 entry.get('student_id'),
                 entry.get('student_name'),
                 entry.get('class_id'),
                 entry.get('class_name'),
                 entry.get('teacher_id'),
-                entry.get('session_id'),
+                entry.get('attendance_session_id'),
                 entry.get('attendance_date'),
                 entry.get('dedup_key'),
-                entry.get('recipient_phone'),
-                entry.get('template_name'),
-                entry.get('message_preview'),
-                entry.get('status', 'pending'),
-                entry.get('wa_message_id'),
+                entry.get('recipient_mobile'),
+                entry.get('sender_id'),
+                entry.get('route'),
+                entry.get('message_text'),
+                entry.get('message_status', 'pending'),
+                entry.get('provider_request_id'),
+                resp_str,
                 entry.get('error_message'),
                 int(entry.get('retry_count') or 0),
                 entry.get('created_at') or now_iso,
@@ -644,13 +660,20 @@ def local_create_notification_log(entry, notif_id=None):
         conn.close()
 
 
-def local_update_notification_log(notif_id, updates):
+def local_update_sms_notification_log(notif_id, updates):
     if not notif_id or not updates:
         return False
     allowed = {
-        'recipient_phone', 'status', 'wa_message_id', 'error_message', 'retry_count'
+        'recipient_mobile', 'message_text', 'message_status',
+        'provider_request_id', 'provider_response', 'error_message', 'retry_count'
     }
-    fields = [(k, v) for k, v in updates.items() if k in allowed]
+    fields = []
+    for k, v in updates.items():
+        if k not in allowed:
+            continue
+        if k == 'provider_response' and isinstance(v, (dict, list)):
+            v = json.dumps(v)
+        fields.append((k, v))
     if not fields:
         return False
     fields.append(('updated_at', datetime.now().isoformat()))
@@ -658,42 +681,52 @@ def local_update_notification_log(notif_id, updates):
     values = [v for _, v in fields] + [notif_id]
     conn = get_connection()
     c = conn.cursor()
-    c.execute(f"UPDATE notification_logs SET {set_clause} WHERE id = ?", values)
+    c.execute(f"UPDATE sms_notification_logs SET {set_clause} WHERE id = ?", values)
     conn.commit()
     conn.close()
     return True
 
 
-def local_get_notification_by_id(notif_id):
+def _decode_provider_resp(row_dict):
+    pr = row_dict.get('provider_response')
+    if isinstance(pr, str) and pr.strip():
+        try:
+            row_dict['provider_response'] = json.loads(pr)
+        except Exception:
+            pass
+    return row_dict
+
+
+def local_get_sms_notification_by_id(notif_id):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT * FROM notification_logs WHERE id = ?", (notif_id,))
+    c.execute("SELECT * FROM sms_notification_logs WHERE id = ?", (notif_id,))
     row = c.fetchone()
     conn.close()
-    return dict(row) if row else None
+    return _decode_provider_resp(dict(row)) if row else None
 
 
-def local_get_notifications_for_teacher(teacher_id, status_filter=None, class_id=None):
+def local_get_sms_notifications_for_teacher(teacher_id, status_filter=None, class_id=None):
     conn = get_connection()
     c = conn.cursor()
     query = """
     SELECT n.*, COALESCE(n.student_name, s.name) AS resolved_student_name,
            COALESCE(n.class_name, cls.name) AS resolved_class_name
-    FROM notification_logs n
+    FROM sms_notification_logs n
     LEFT JOIN students s ON n.student_id = s.student_id
     LEFT JOIN classes cls ON n.class_id = cls.class_id
     WHERE n.teacher_id = ?
     """
     params = [teacher_id]
     if status_filter and status_filter != "all":
-        query += " AND n.status = ?"
+        query += " AND n.message_status = ?"
         params.append(status_filter)
     if class_id is not None:
         query += " AND n.class_id = ?"
         params.append(class_id)
     query += " ORDER BY n.created_at DESC, n.id DESC"
     c.execute(query, params)
-    rows = [dict(r) for r in c.fetchall()]
+    rows = [_decode_provider_resp(dict(r)) for r in c.fetchall()]
     conn.close()
     for r in rows:
         r['student_name'] = r.pop('resolved_student_name', None) or r.get('student_name') or f"વિદ્યાર્થી {r.get('student_id')}"

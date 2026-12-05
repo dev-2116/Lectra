@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="logo.png" width="220" alt="Lectra Logo"/>
-</p>
-
 <h1 align="center">Lectra — AI-Powered Attendance System</h1>
 
 <p align="center">
@@ -76,14 +72,17 @@ lectra/
 ├── app.py                          # Teacher Portal entry point
 ├── requirements.txt                # Python dependencies
 ├── packages.txt                    # System packages (HF Spaces / cloud deploy)
-├── logo.png
+├── migrations/                     # Supabase SQL migrations (SMS & notification logs)
 │
 ├── src/
 │   ├── screens/
-│   │   └── teacher.py              # Auth, dashboard, students, attendance, reports
+│   │   └── teacher.py              # Auth, dashboard, students, attendance, reports, SMS
+│   │
+│   ├── services/
+│   │   └── sms_service.py          # Fast2SMS BulkV2 + TRAI DLT + +91 validation
 │   │
 │   ├── components/
-│   │   └── header.py               # Brand header (logo block)
+│   │   └── header.py               # School header block
 │   │
 │   ├── pipelines/
 │   │   └── face_pipeline.py        # SCRFD detection, tiling, quality checks,
@@ -256,22 +255,23 @@ all photos, and `create_attendance` drops duplicate rows per student at insert t
 
 ---
 
-## 📱 WhatsApp Absence Notifications (Meta Cloud API)
+## 📩 SMS Absence Notifications (Fast2SMS + Indian DLT)
 
-Lectra automatically notifies parents/guardians via the official **Meta WhatsApp Business Cloud API** when a teacher confirms attendance and a student is marked **Absent**:
+Lectra automatically notifies parents/guardians via **Fast2SMS (`bulkV2`)** when a teacher confirms attendance and a student is marked **Absent**:
 
-1. **Run the Supabase SQL migration** — execute `migrations/001_whatsapp_notifications.sql` in your Supabase SQL Editor to add `parent_whatsapp` and `whatsapp_consent` to `students` and create the `notification_logs` table (with duplicate-prevention unique indexing).
+1. **Run the Supabase SQL migration** — execute `migrations/001_sms_notifications.sql` in your Supabase SQL Editor to add `parent_mobile` and `sms_consent` to `students` and create the `sms_notification_logs` table (with per-session duplicate-prevention unique indexing).
 2. **Set environment variables** (copy `.env.example` to `.env` or set in your host environment — never commit secrets):
-   - `WHATSAPP_ACCESS_TOKEN`: Permanent Meta Cloud API token
-   - `WHATSAPP_PHONE_NUMBER_ID`: WhatsApp Business Phone Number ID
-   - `WHATSAPP_TEMPLATE_NAME`: Approved template name (default: `student_absence_alert`)
-   - `WHATSAPP_TEMPLATE_LANGUAGE`: Template language code (default: `en`)
-   - `WHATSAPP_API_VERSION`: Graph API version (default: `v21.0`)
-3. **Create an approved `UTILITY` template** in Meta WhatsApp Manager with 4 body variables:
-   - `{{1}}` Student Name
-   - `{{2}}` Class / Subject
-   - `{{3}}` Date
-   - `{{4}}` Attendance Status (`Absent (ગેરહાજર)`)
+   - `FAST2SMS_API_KEY`: Your Fast2SMS Dev API key
+   - `FAST2SMS_ROUTE`: `dlt` (recommended), `dlt_manual`, or `q`
+   - `FAST2SMS_SENDER_ID`: Your TRAI DLT-approved 6-character Sender ID
+   - `FAST2SMS_DLT_MESSAGE_ID`: Fast2SMS DLT Manager Message ID (for `route=dlt`)
+   - `FAST2SMS_DLT_TEMPLATE_ID` & `FAST2SMS_DLT_ENTITY_ID`: 19-digit DLT Content Template ID and Principal Entity ID (for `route=dlt_manual`)
+   - `FAST2SMS_TEMPLATE_TEXT`: Approved SMS text with `{student_name}`, `{class_name}`, `{date}`, `{status}`
+3. **TRAI DLT Template Variables** (for `route=dlt`):
+   - Variable 1 (`{#var#}`): Student Name
+   - Variable 2 (`{#var#}`): Class / Subject
+   - Variable 3 (`{#var#}`): Date (`DD-MM-YYYY`)
+   - Variable 4 (`{#var#}`): Attendance Status (`Absent`)
 
 ---
 

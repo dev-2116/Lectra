@@ -280,19 +280,19 @@ def register_student_in_class(
     name,
     roll_no,
     face_embedding,
-    parent_whatsapp=None,
-    whatsapp_consent=True,
+    parent_mobile=None,
+    sms_consent=True,
 ):
     """
     Registers a new student with face embedding, name, unique roll number,
-    mandatory parent WhatsApp number, and parental consent.
+    mandatory parent Indian mobile number (+91), and SMS consent.
     Supports both modern (classes/class_students) and legacy (subjects/subject_students)
     Supabase schemas and mirrors to local SQLite.
     """
     clean_name = str(name).strip()
     clean_roll = str(roll_no).strip()
-    clean_phone = str(parent_whatsapp).strip() if parent_whatsapp else None
-    consent_bool = bool(whatsapp_consent)
+    clean_phone = str(parent_mobile).strip() if parent_mobile else None
+    consent_bool = bool(sms_consent)
 
     if check_roll_no_exists_in_class(class_id, clean_roll):
         return None, f"રોલ નંબર '{clean_roll}' આ વર્ગમાં પહેલેથી જ ફાળવાયેલો છે."
@@ -305,14 +305,14 @@ def register_student_in_class(
                     'name': clean_name,
                     'roll_no': clean_roll,
                     'face_embedding': face_embedding,
-                    'parent_whatsapp': clean_phone,
-                    'whatsapp_consent': consent_bool,
+                    'parent_mobile': clean_phone,
+                    'sms_consent': consent_bool,
                 },
                 {
                     'name': clean_name,
                     'face_embedding': face_embedding,
-                    'parent_whatsapp': clean_phone,
-                    'whatsapp_consent': consent_bool,
+                    'parent_mobile': clean_phone,
+                    'sms_consent': consent_bool,
                 },
                 {'name': clean_name, 'roll_no': clean_roll, 'face_embedding': face_embedding},
                 {'name': clean_name, 'face_embedding': face_embedding},
@@ -351,8 +351,8 @@ def register_student_in_class(
                     clean_roll,
                     face_embedding,
                     student_id=student_id,
-                    parent_whatsapp=clean_phone,
-                    whatsapp_consent=consent_bool,
+                    parent_mobile=clean_phone,
+                    sms_consent=consent_bool,
                 )
                 return student_data, None
         except Exception as e:
@@ -363,8 +363,8 @@ def register_student_in_class(
         clean_name,
         clean_roll,
         face_embedding,
-        parent_whatsapp=clean_phone,
-        whatsapp_consent=consent_bool,
+        parent_mobile=clean_phone,
+        sms_consent=consent_bool,
     )
 
 
@@ -374,8 +374,8 @@ def _format_enrolled_student(
     roll_no,
     emb_payload,
     enrollment_id,
-    parent_whatsapp=None,
-    whatsapp_consent=True,
+    parent_mobile=None,
+    sms_consent=True,
 ):
     if emb_payload is None:
         emb_status = 'missing'
@@ -393,8 +393,8 @@ def _format_enrolled_student(
         'has_face': emb_status in ('ok', 'legacy'),
         'embedding_status': emb_status,
         'face_embedding': emb_payload,
-        'parent_whatsapp': parent_whatsapp,
-        'whatsapp_consent': True if whatsapp_consent is None else bool(whatsapp_consent),
+        'parent_mobile': parent_mobile,
+        'sms_consent': True if sms_consent is None else bool(sms_consent),
         'enrollment_id': enrollment_id,
     }
 
@@ -402,7 +402,7 @@ def _format_enrolled_student(
 def get_class_enrolled_students(class_id):
     """
     Fetches all enrolled students for a class, merging cloud and local enrollments
-    while keeping roll_no and parent_whatsapp accurate even on legacy Supabase schemas.
+    while keeping roll_no and parent_mobile accurate even on legacy Supabase schemas.
     """
     local_students = ldb.local_get_class_enrolled_students(class_id)
     local_by_id = {s['student_id']: s for s in local_students}
@@ -428,22 +428,21 @@ def get_class_enrolled_students(class_id):
                 name = student.get('name', 'Unknown')
                 local_match = local_by_id.get(stu_id, {})
                 roll_no = r.get('roll_no') or student.get('roll_no') or local_match.get('roll_no') or str(stu_id)
-                parent_wa = student.get('parent_whatsapp') or local_match.get('parent_whatsapp')
-                if 'whatsapp_consent' in student and student.get('whatsapp_consent') is not None:
-                    consent = bool(student.get('whatsapp_consent'))
+                parent_mob = student.get('parent_mobile') or local_match.get('parent_mobile')
+                if 'sms_consent' in student and student.get('sms_consent') is not None:
+                    consent = bool(student.get('sms_consent'))
                 else:
-                    consent = local_match.get('whatsapp_consent', True)
+                    consent = local_match.get('sms_consent', True)
                 results.append(_format_enrolled_student(
                     stu_id,
                     name,
                     roll_no,
                     student.get('face_embedding'),
                     r.get('id'),
-                    parent_whatsapp=parent_wa,
-                    whatsapp_consent=consent,
+                    parent_mobile=parent_mob,
+                    sms_consent=consent,
                 ))
 
-            # Include any local-only enrolled students for this class
             for ls in local_students:
                 if ls['student_id'] not in seen_ids:
                     results.append(ls)
@@ -609,8 +608,8 @@ def get_all_students_for_teacher(teacher_id):
                     'class_badge': class_badge,
                     'has_face': bool(s.get('has_face')),
                     'embedding_status': s.get('embedding_status', 'missing'),
-                    'parent_whatsapp': s.get('parent_whatsapp'),
-                    'whatsapp_consent': s.get('whatsapp_consent', True),
+                    'parent_mobile': s.get('parent_mobile'),
+                    'sms_consent': s.get('sms_consent', True),
                     'enrollment_id': s.get('enrollment_id')
                 })
 
@@ -754,12 +753,12 @@ def update_student_details(
     name=None,
     roll_no=None,
     class_id=None,
-    parent_whatsapp=None,
-    whatsapp_consent=None,
+    parent_mobile=None,
+    sms_consent=None,
     teacher_id=None,
 ):
     """
-    Updates student's name, roll number, and/or parent WhatsApp number & consent
+    Updates student's name, roll number, and/or parent Indian mobile number (+91) & SMS consent
     across Supabase and local SQLite.
     When teacher_id and class_id are provided, enforces class ownership authorization.
     """
@@ -776,10 +775,10 @@ def update_student_details(
             stu_updates = {}
             if name:
                 stu_updates['name'] = str(name).strip()
-            if parent_whatsapp is not None:
-                stu_updates['parent_whatsapp'] = str(parent_whatsapp).strip() or None
-            if whatsapp_consent is not None:
-                stu_updates['whatsapp_consent'] = bool(whatsapp_consent)
+            if parent_mobile is not None:
+                stu_updates['parent_mobile'] = str(parent_mobile).strip() or None
+            if sms_consent is not None:
+                stu_updates['sms_consent'] = bool(sms_consent)
 
             if stu_updates:
                 try:
@@ -809,25 +808,25 @@ def update_student_details(
         name or '',
         roll_no or '',
         class_id or 0,
-        parent_whatsapp=parent_whatsapp,
-        whatsapp_consent=whatsapp_consent,
+        parent_mobile=parent_mobile,
+        sms_consent=sms_consent,
     )
     return True
 
 
-# ================= WHATSAPP NOTIFICATION LOGS =================
+# ================= SMS NOTIFICATION LOGS =================
 
-def has_sent_notification(dedup_key):
-    """Returns True if a 'sent' notification already exists for dedup_key (student_class_date)."""
+def has_sent_sms_notification(dedup_key):
+    """Returns True if a 'sent' SMS already exists for dedup_key (student_session)."""
     if not dedup_key:
         return False
     if supabase:
         try:
             res = (
-                supabase.table('notification_logs')
+                supabase.table('sms_notification_logs')
                 .select('id')
                 .eq('dedup_key', dedup_key)
-                .eq('status', 'sent')
+                .eq('message_status', 'sent')
                 .limit(1)
                 .execute()
             )
@@ -835,11 +834,11 @@ def has_sent_notification(dedup_key):
                 return True
         except Exception:
             pass
-    return ldb.local_has_sent_notification(dedup_key)
+    return ldb.local_has_sent_sms_notification(dedup_key)
 
 
-def create_notification_log(entry):
-    """Stores a notification delivery record in Supabase (if migrated) and local SQLite."""
+def create_sms_notification_log(entry):
+    """Stores an SMS delivery record in Supabase (if migrated) and local SQLite."""
     cloud_id = None
     if supabase:
         try:
@@ -848,46 +847,48 @@ def create_notification_log(entry):
                 'class_id': entry.get('class_id'),
                 'subject_id': entry.get('class_id'),
                 'teacher_id': entry.get('teacher_id'),
-                'session_id': entry.get('session_id'),
+                'attendance_session_id': entry.get('attendance_session_id'),
                 'attendance_date': entry.get('attendance_date'),
                 'dedup_key': entry.get('dedup_key'),
-                'recipient_phone': entry.get('recipient_phone'),
-                'template_name': entry.get('template_name'),
-                'message_preview': entry.get('message_preview'),
-                'status': entry.get('status', 'pending'),
-                'wa_message_id': entry.get('wa_message_id'),
+                'recipient_mobile': entry.get('recipient_mobile'),
+                'sender_id': entry.get('sender_id'),
+                'route': entry.get('route'),
+                'message_text': entry.get('message_text'),
+                'message_status': entry.get('message_status', 'pending'),
+                'provider_request_id': entry.get('provider_request_id'),
+                'provider_response': entry.get('provider_response'),
                 'error_message': entry.get('error_message'),
                 'retry_count': int(entry.get('retry_count') or 0),
             }
-            res = supabase.table('notification_logs').insert(payload).execute()
+            res = supabase.table('sms_notification_logs').insert(payload).execute()
             if res.data:
                 cloud_id = res.data[0].get('id')
         except Exception as e:
-            print(f"Notice saving notification_log to Supabase: {e}")
+            print(f"Notice saving sms_notification_log to Supabase: {e}")
 
-    return ldb.local_create_notification_log(entry, notif_id=cloud_id)
+    return ldb.local_create_sms_notification_log(entry, notif_id=cloud_id)
 
 
-def update_notification_log(notif_id, updates):
-    """Updates notification status / message ID / retry count in Supabase and local SQLite."""
+def update_sms_notification_log(notif_id, updates):
+    """Updates SMS status / provider response / retry count in Supabase and local SQLite."""
     if not notif_id or not updates:
         return False
     if supabase:
         try:
             cloud_updates = dict(updates)
             cloud_updates['updated_at'] = datetime.now().isoformat()
-            supabase.table('notification_logs').update(cloud_updates).eq('id', notif_id).execute()
+            supabase.table('sms_notification_logs').update(cloud_updates).eq('id', notif_id).execute()
         except Exception:
             pass
-    return ldb.local_update_notification_log(notif_id, updates)
+    return ldb.local_update_sms_notification_log(notif_id, updates)
 
 
-def get_notification_by_id(notif_id):
+def get_sms_notification_by_id(notif_id):
     if not notif_id:
         return None
     if supabase:
         try:
-            res = supabase.table('notification_logs').select('*,students(name)').eq('id', notif_id).limit(1).execute()
+            res = supabase.table('sms_notification_logs').select('*,students(name)').eq('id', notif_id).limit(1).execute()
             if res.data:
                 row = dict(res.data[0])
                 stu = row.pop('students', None) or {}
@@ -896,26 +897,23 @@ def get_notification_by_id(notif_id):
                 return row
         except Exception:
             pass
-    return ldb.local_get_notification_by_id(notif_id)
+    return ldb.local_get_sms_notification_by_id(notif_id)
 
 
-def get_notifications_for_teacher(teacher_id, status_filter=None, class_id=None):
-    """Fetches notification history for a teacher, merging Supabase and local SQLite."""
+def get_sms_notifications_for_teacher(teacher_id, status_filter=None, class_id=None):
+    """Fetches SMS notification history for a teacher, merging Supabase and local SQLite."""
     if not teacher_id:
         return []
 
-    rows_by_id = {}
-    local_rows = ldb.local_get_notifications_for_teacher(
+    local_rows = ldb.local_get_sms_notifications_for_teacher(
         teacher_id, status_filter=status_filter, class_id=class_id
     )
-    for r in local_rows:
-        rows_by_id[f"local_{r['id']}"] = r
 
     if supabase:
         try:
-            q = supabase.table('notification_logs').select('*,students(name)').eq('teacher_id', teacher_id)
+            q = supabase.table('sms_notification_logs').select('*,students(name)').eq('teacher_id', teacher_id)
             if status_filter and status_filter != 'all':
-                q = q.eq('status', status_filter)
+                q = q.eq('message_status', status_filter)
             if class_id is not None:
                 q = q.eq('class_id', class_id)
             res = q.order('created_at', desc=True).execute()
@@ -929,9 +927,9 @@ def get_notifications_for_teacher(teacher_id, status_filter=None, class_id=None)
                     row['student_name'] = stu.get('name') or f"વિદ્યાર્થી {row.get('student_id')}"
                     row['class_name'] = class_name_map.get(row.get('class_id'), 'વર્ગ')
                     cloud_list.append(row)
-                    seen_keys.add((row.get('dedup_key'), row.get('session_id')))
+                    seen_keys.add((row.get('dedup_key'), row.get('attendance_session_id')))
                 for lr in local_rows:
-                    if (lr.get('dedup_key'), lr.get('session_id')) not in seen_keys:
+                    if (lr.get('dedup_key'), lr.get('attendance_session_id')) not in seen_keys:
                         cloud_list.append(lr)
                 cloud_list.sort(key=lambda x: str(x.get('created_at') or ''), reverse=True)
                 return cloud_list
@@ -941,16 +939,16 @@ def get_notifications_for_teacher(teacher_id, status_filter=None, class_id=None)
     return local_rows
 
 
-def get_session_notification_summary_map(teacher_id):
-    """Returns {session_id: {'sent': int, 'failed': int, 'skipped': int, 'total': int}}."""
-    rows = get_notifications_for_teacher(teacher_id)
+def get_session_sms_summary_map(teacher_id):
+    """Returns {attendance_session_id: {'sent': int, 'failed': int, 'skipped': int, 'total': int}}."""
+    rows = get_sms_notifications_for_teacher(teacher_id)
     summary = {}
     for r in rows:
-        sid = r.get('session_id')
+        sid = r.get('attendance_session_id')
         if not sid:
             continue
         bucket = summary.setdefault(sid, {'sent': 0, 'failed': 0, 'skipped': 0, 'total': 0})
-        st_val = r.get('status')
+        st_val = r.get('message_status')
         if st_val in ('sent', 'failed', 'skipped'):
             bucket[st_val] += 1
         bucket['total'] += 1

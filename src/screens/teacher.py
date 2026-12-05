@@ -32,16 +32,16 @@ from src.database.db import (
     update_student_details,
     update_student_face_embeddings,
     get_database_status,
-    get_notifications_for_teacher,
-    get_session_notification_summary_map,
+    get_sms_notifications_for_teacher,
+    get_session_sms_summary_map,
 )
-from src.services.whatsapp_service import (
-    validate_and_normalize_whatsapp,
-    mask_phone_number,
+from src.services.sms_service import (
+    validate_and_normalize_indian_mobile,
+    mask_mobile_number,
     notify_absent_students_for_session,
-    retry_notification_entry,
-    get_whatsapp_config,
-    is_whatsapp_configured,
+    retry_sms_notification_entry,
+    get_sms_config,
+    is_sms_configured,
 )
 from src.ui.base_layout import (
     style_dashboard_layout,
@@ -205,7 +205,7 @@ def _render_sidebar():
             ("વિદ્યાર્થીઓ", "students", "👥"),
             ("હાજરી પૂરો", "attendance", "📸"),
             ("અહેવાલ અને ઇતિહાસ", "history", "🕒"),
-            ("WhatsApp સૂચનાઓ", "notifications", "📱"),
+            ("SMS સૂચનાઓ", "notifications", "📩"),
         ]
         for label, key, icon in nav_items:
             if st.button(f"{icon}  {label}", key=f"nav_{key}",
@@ -480,7 +480,7 @@ def view_students():
         return
 
     table_header(
-        ["વિદ્યાર્થી", "રોલ નંબર", "ધોરણ / વર્ગ", "વાલી WhatsApp", "ફેસ આઈડી સ્ટેટસ", "ક્રિયાઓ"],
+        ["વિદ્યાર્થી", "રોલ નંબર", "ધોરણ / વર્ગ", "વાલી મોબાઇલ (+91)", "ફેસ આઈડી સ્ટેટસ", "ક્રિયાઓ"],
         [2.1, 0.8, 0.9, 1.3, 1.2, 0.9],
     )
 
@@ -495,17 +495,17 @@ def view_students():
         else:
             status_pill = pill("ફોટો નથી", "amber")
 
-        wa_num = s.get('parent_whatsapp')
-        wa_consent = s.get('whatsapp_consent', True)
-        if not wa_num:
-            wa_pill = pill("નંબર નથી", "amber")
-        elif not wa_consent:
-            wa_pill = pill(f"{mask_phone_number(wa_num)} (સંમતિ નથી)", "slate")
+        sms_num = s.get('parent_mobile')
+        sms_consent = s.get('sms_consent', True)
+        if not sms_num:
+            mob_pill = pill("નંબર નથી", "amber")
+        elif not sms_consent:
+            mob_pill = pill(f"{mask_mobile_number(sms_num)} (સંમતિ નથી)", "slate")
         else:
-            wa_pill = pill(f"📱 {mask_phone_number(wa_num)}", "blue")
+            mob_pill = pill(f"📩 {mask_mobile_number(sms_num)}", "blue")
 
         with st.container():
-            col_s, col_r, col_c, col_wa, col_st, col_act = st.columns(
+            col_s, col_r, col_c, col_mob, col_st, col_act = st.columns(
                 [2.1, 0.8, 0.9, 1.3, 1.2, 0.9], vertical_alignment="center"
             )
             with col_s:
@@ -524,8 +524,8 @@ def view_students():
                 st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.92rem;'>{s['roll_no']}</span>")
             with col_c:
                 st.html(pill(s['class_badge'], "slate"))
-            with col_wa:
-                st.html(wa_pill)
+            with col_mob:
+                st.html(mob_pill)
             with col_st:
                 st.html(status_pill)
             with col_act:
@@ -577,16 +577,16 @@ def add_student_dialog():
 
     name = st.text_input("વિદ્યાર્થીનું પૂરું નામ *", placeholder="દા.ત. રજપૂત આયુષી", key="dlg_add_name")
     roll = st.text_input("રોલ નંબર *", placeholder="દા.ત. 1", key="dlg_add_roll")
-    parent_wa = st.text_input(
-        "વાલીનો WhatsApp નંબર *",
+    parent_mob = st.text_input(
+        "વાલીનો મોબાઇલ નંબર (+91) *",
         placeholder="+919876543210 અથવા 10 અંકનો મોબાઇલ નંબર",
-        key="dlg_add_wa",
-        help="વિદ્યાર્થી ગેરહાજર હોય ત્યારે વાલીને WhatsApp સૂચના મોકલવા માટે ફરજિયાત છે.",
+        key="dlg_add_mobile",
+        help="વિદ્યાર્થી ગેરહાજર હોય ત્યારે વાલીને SMS સૂચના મોકલવા માટે ભારતીય મોબાઇલ નંબર ફરજિયાત છે.",
     )
-    wa_consent = st.checkbox(
-        "વાલીએ WhatsApp દ્વારા ગેરહાજરી સૂચના મેળવવાની સંમતિ આપી છે (Parental Consent)",
+    sms_consent = st.checkbox(
+        "વાલીએ SMS દ્વારા ગેરહાજરી સૂચના મેળવવાની સંમતિ આપી છે (Parental SMS Consent)",
         value=True,
-        key="dlg_add_wa_consent",
+        key="dlg_add_sms_consent",
     )
 
     c1, c2 = st.columns(2)
@@ -606,9 +606,9 @@ def add_student_dialog():
             st.error("કૃપા કરીને રોલ નંબર દાખલ કરો.")
             return
 
-        wa_ok, norm_wa, wa_err = validate_and_normalize_whatsapp(parent_wa)
-        if not wa_ok:
-            st.error(wa_err)
+        mob_ok, norm_mob, mob_err = validate_and_normalize_indian_mobile(parent_mob)
+        if not mob_ok:
+            st.error(mob_err)
             return
 
         if not images:
@@ -640,14 +640,14 @@ def add_student_dialog():
                 name.strip(),
                 roll.strip(),
                 payload,
-                parent_whatsapp=norm_wa,
-                whatsapp_consent=wa_consent,
+                parent_mobile=norm_mob,
+                sms_consent=sms_consent,
             )
             if err:
                 st.error(err)
                 return
 
-            st.success(f"વિદ્યાર્થી '{name.strip()}' {len(embeddings)} ફેસ ફોટા અને WhatsApp નંબર ({mask_phone_number(norm_wa)}) સાથે નોંધાયા!")
+            st.success(f"વિદ્યાર્થી '{name.strip()}' {len(embeddings)} ફેસ ફોટા અને મોબાઇલ નંબર ({mask_mobile_number(norm_mob)}) સાથે નોંધાયા!")
             time.sleep(0.9)
             st.rerun()
         except Exception as e:
@@ -663,16 +663,16 @@ def edit_student_dialog(student):
 
     new_name = st.text_input("વિદ્યાર્થીનું નામ *", value=student['name'], key="edit_name_in")
     new_roll = st.text_input("રોલ નંબર *", value=student['roll_no'], key="edit_roll_in")
-    new_wa = st.text_input(
-        "વાલીનો WhatsApp નંબર *",
-        value=student.get('parent_whatsapp') or "",
+    new_mob = st.text_input(
+        "વાલીનો મોબાઇલ નંબર (+91) *",
+        value=student.get('parent_mobile') or "",
         placeholder="+919876543210",
-        key="edit_wa_in",
+        key="edit_mobile_in",
     )
     new_consent = st.checkbox(
-        "વાલીએ WhatsApp દ્વારા ગેરહાજરી સૂચના મેળવવાની સંમતિ આપી છે (Parental Consent)",
-        value=bool(student.get('whatsapp_consent', True)),
-        key="edit_wa_consent",
+        "વાલીએ SMS દ્વારા ગેરહાજરી સૂચના મેળવવાની સંમતિ આપી છે (Parental SMS Consent)",
+        value=bool(student.get('sms_consent', True)),
+        key="edit_sms_consent",
     )
 
     emb_status = student.get('embedding_status', 'missing')
@@ -689,9 +689,9 @@ def edit_student_dialog(student):
             st.error("નામ અને રોલ નંબર ખાલી ન હોઈ શકે.")
             return
 
-        wa_ok, norm_wa, wa_err = validate_and_normalize_whatsapp(new_wa)
-        if not wa_ok:
-            st.error(wa_err)
+        mob_ok, norm_mob, mob_err = validate_and_normalize_indian_mobile(new_mob)
+        if not mob_ok:
+            st.error(mob_err)
             return
 
         ok = update_student_details(
@@ -699,8 +699,8 @@ def edit_student_dialog(student):
             name=new_name.strip(),
             roll_no=new_roll.strip(),
             class_id=student['class_id'],
-            parent_whatsapp=norm_wa,
-            whatsapp_consent=new_consent,
+            parent_mobile=norm_mob,
+            sms_consent=new_consent,
             teacher_id=teacher_id,
         )
         if not ok:
@@ -723,7 +723,7 @@ def edit_student_dialog(student):
             except Exception as e:
                 st.error(f"વિગત સચવાઈ ગઈ પરંતુ ફેસ ડેટા અપડેટ ન થયો: {e}")
         else:
-            st.success("વિદ્યાર્થી વિગત અને WhatsApp નંબર સફળતાપૂર્વક સુધારી!")
+            st.success("વિદ્યાર્થી વિગત અને મોબાઇલ નંબર સફળતાપૂર્વક સુધારી!")
         time.sleep(0.7)
         st.rerun()
 
@@ -844,7 +844,7 @@ def view_attendance():
                 st.session_state.active_nav = "history"
                 st.rerun()
         with c_btn2:
-            if st.button("📱 WhatsApp સ્થિતિ", key="att_go_notifs", type="secondary", width="stretch"):
+            if st.button("📩 SMS સ્થિતિ", key="att_go_notifs", type="secondary", width="stretch"):
                 st.session_state.att_saved_banner = None
                 st.session_state.att_notif_summary = None
                 st.session_state.active_nav = "notifications"
@@ -852,7 +852,7 @@ def view_attendance():
 
         if notif_summary is not None:
             if notif_summary['absent_count'] == 0:
-                st.info("📱 બધા વિદ્યાર્થીઓ હાજર હોવાથી કોઈ વાલીને ગેરહાજરીનો WhatsApp સંદેશ મોકલવામાં આવ્યો નથી.", icon="🎉")
+                st.info("📩 બધા વિદ્યાર્થીઓ હાજર હોવાથી કોઈ વાલીને ગેરહાજરીનો SMS મોકલવામાં આવ્યો નથી.", icon="🎉")
             else:
                 parts = []
                 if notif_summary['sent']:
@@ -862,12 +862,12 @@ def view_attendance():
                 if notif_summary['skipped']:
                     parts.append(f"**{notif_summary['skipped']}** છોડ્યા (નંબર/સંમતિ/API બાકી)")
                 if notif_summary['failed']:
-                    parts.append(f"**{notif_summary['failed']}** નિષ્ફળ (WhatsApp સૂચનાઓમાંથી ફરી પ્રયાસ કરો)")
-                summary_text = f"📱 ગેરહાજર ({notif_summary['absent_count']}) વિદ્યાર્થીઓના વાલીઓને WhatsApp જાણ: " + " · ".join(parts)
+                    parts.append(f"**{notif_summary['failed']}** નિષ્ફળ (SMS સૂચનાઓમાંથી ફરી પ્રયાસ કરો)")
+                summary_text = f"📩 ગેરહાજર ({notif_summary['absent_count']}) વિદ્યાર્થીઓના વાલીઓને SMS જાણ: " + " · ".join(parts)
                 if notif_summary['failed']:
                     st.warning(summary_text, icon="⚠️")
                 else:
-                    st.info(summary_text, icon="📱")
+                    st.info(summary_text, icon="📩")
 
         st.session_state.att_saved_banner = None
         st.session_state.att_notif_summary = None
@@ -1091,7 +1091,7 @@ def view_attendance():
                 saved_present = sum(1 for l in logs if l['is_present'])
                 msg = f"હાજરી સફળતાપૂર્વક સાચવી લીધી — કુલ {saved_present} હાજર / {len(logs)} વિદ્યાર્થીઓ."
 
-                # Non-blocking automatic WhatsApp notification for absent students only
+                # Non-blocking automatic Fast2SMS notification for absent students only
                 try:
                     notif_summary = notify_absent_students_for_session(
                         teacher_id=teacher_id,
@@ -1227,23 +1227,23 @@ def view_history():
     st.write("")
 
     # Sessions table
-    notif_summary_map = get_session_notification_summary_map(teacher_id)
-    table_header(["તારીખ", "ધોરણ / વર્ગ", "હાજર / કુલ", "WhatsApp", "સમય", "ક્રિયાઓ"], [1.4, 1.4, 1.3, 1.2, 1.0, 1.9])
+    sms_summary_map = get_session_sms_summary_map(teacher_id)
+    table_header(["તારીખ", "ધોરણ / વર્ગ", "હાજર / કુલ", "SMS સ્થિતિ", "સમય", "ક્રિયાઓ"], [1.4, 1.4, 1.3, 1.2, 1.0, 1.9])
     for sess in filtered:
         rate = round(sess['present_count'] / sess['total_count'] * 100) if sess['total_count'] else 0
         rate_tone = "green" if rate >= 75 else ("amber" if rate >= 50 else "red")
-        ns = notif_summary_map.get(sess['session_id'])
+        ns = sms_summary_map.get(sess['session_id'])
         absent_in_sess = max(sess['total_count'] - sess['present_count'], 0)
         if absent_in_sess == 0:
-            wa_sess_pill = pill("બધા હાજર", "slate")
+            sms_sess_pill = pill("બધા હાજર", "slate")
         elif not ns:
-            wa_sess_pill = pill("સૂચના બાકી", "slate")
+            sms_sess_pill = pill("SMS બાકી", "slate")
         elif ns['failed'] > 0:
-            wa_sess_pill = pill(f"⚠️ {ns['sent']}/{ns['total']} મોકલ્યા", "red")
+            sms_sess_pill = pill(f"⚠️ {ns['sent']}/{ns['total']} મોકલ્યા", "red")
         elif ns['sent'] > 0:
-            wa_sess_pill = pill(f"📱 {ns['sent']}/{ns['total']} મોકલ્યા", "green")
+            sms_sess_pill = pill(f"📩 {ns['sent']}/{ns['total']} મોકલ્યા", "green")
         else:
-            wa_sess_pill = pill(f"⏭ {ns['skipped']} છોડ્યા", "amber")
+            sms_sess_pill = pill(f"⏭ {ns['skipped']} છોડ્યા", "amber")
 
         with st.container():
             c_d, c_c, c_v, c_w, c_t, c_act = st.columns([1.4, 1.4, 1.3, 1.2, 1.0, 1.9], vertical_alignment="center")
@@ -1259,7 +1259,7 @@ def view_history():
                     pill(f"{sess['present_count']}/{sess['total_count']} · {rate}%", rate_tone)
                 )
             with c_w:
-                st.html(wa_sess_pill)
+                st.html(sms_sess_pill)
             with c_t:
                 st.html(f"<span style='font-size:.9rem;color:{TEXT_MUTED};'>{sess['time_str']}</span>")
             with c_act:
@@ -1297,6 +1297,14 @@ def view_history():
 
 @st.dialog("📋 હાજરી વિગત")
 def view_session_dialog(session):
+    teacher = st.session_state.get('teacher_data') or {}
+    teacher_id = teacher.get('teacher_id')
+    session_sms = {
+        n['student_id']: n
+        for n in get_sms_notifications_for_teacher(teacher_id)
+        if n.get('attendance_session_id') == session.get('session_id')
+    } if teacher_id else {}
+
     st.html(
         f"<h3 style='margin:0 0 4px 0;color:{TEXT};'>{session['standard']} — {session['division']}</h3>"
         f"<div style='font-size:.85rem;color:{TEXT_MUTED};margin-bottom:8px;'>{session['date_str']} · {session['time_str']}</div>"
@@ -1306,20 +1314,31 @@ def view_session_dialog(session):
         pill(f"ગેરહાજર {session['total_count'] - session['present_count']}", "red") + "  " +
         pill(f"કુલ {session['total_count']}", "slate")
     )
+    status_labels = {
+        'sent': '✅ મોકલાયો',
+        'failed': '❌ નિષ્ફળ',
+        'skipped': '⏭️ છોડ્યો',
+        'pending': '⏳ બાકી',
+    }
     sorted_logs = sorted(session['logs'], key=_roll_sort_key)
-    rows = [
-        {
+    rows = []
+    for l in sorted_logs:
+        if l['is_present']:
+            sms_cell = '—'
+        else:
+            n = session_sms.get(l['student_id'])
+            sms_cell = status_labels.get(n.get('message_status'), 'બાકી') if n else 'બાકી'
+        rows.append({
             'રોલ નંબર': l['roll_no'],
             'વિદ્યાર્થીનું નામ': l['student_name'],
             'હાજરી': 'P' if l['is_present'] else 'A',
             'સ્થિતિ': 'હાજર' if l['is_present'] else 'ગેરહાજર',
-        }
-        for l in sorted_logs
-    ]
+            'SMS સ્થિતિ': sms_cell,
+        })
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
-# ================= PAGE 5: WHATSAPP NOTIFICATIONS =================
+# ================= PAGE 5: SMS NOTIFICATIONS =================
 
 def view_notifications():
     teacher = st.session_state.teacher_data
@@ -1328,9 +1347,9 @@ def view_notifications():
     col_n1, col_n2 = st.columns([2.4, 1.0], vertical_alignment="center")
     with col_n1:
         page_header(
-            "WhatsApp સૂચનાઓ",
-            "ગેરહાજર વિદ્યાર્થીઓના વાલીઓને મોકલેલા WhatsApp સંદેશાઓની સ્થિતિ અને ઇતિહાસ.",
-            badge="Meta Cloud API",
+            "SMS સૂચનાઓ",
+            "ગેરહાજર વિદ્યાર્થીઓના વાલીઓને Fast2SMS દ્વારા મોકલેલા SMS સંદેશાઓની સ્થિતિ અને ઇતિહાસ.",
+            badge="Fast2SMS DLT",
         )
     with col_n2:
         if st.button("🔄 રીફ્રેશ", key="notif_btn_ref", width="stretch"):
@@ -1338,25 +1357,25 @@ def view_notifications():
 
     st.write("")
 
-    cfg = get_whatsapp_config()
-    ready, missing = is_whatsapp_configured(cfg)
+    cfg = get_sms_config()
+    ready, missing = is_sms_configured(cfg)
     if not ready:
         st.warning(
-            f"⚠️ Meta WhatsApp Business Cloud API ક્રેડેન્શિયલ્સ હજુ સેટ કરેલ નથી ({', '.join(missing)}). "
-            "એન્વાયર્નમેન્ટ વેરિએબલ્સ (`.env` અથવા સિસ્ટમ env vars) સેટ કર્યા પછી જ વાસ્તવિક WhatsApp સંદેશા જશે.",
+            f"⚠️ Fast2SMS API ક્રેડેન્શિયલ્સ હજુ સેટ કરેલ નથી ({', '.join(missing)}). "
+            "એન્વાયર્નમેન્ટ વેરિએબલ્સ (`.env` અથવા સિસ્ટમ env vars) સેટ કર્યા પછી જ વાસ્તવિક SMS મોકલાશે.",
             icon="🔐",
         )
 
-    all_notifs = get_notifications_for_teacher(teacher_id)
-    sent_cnt = sum(1 for n in all_notifs if n.get('status') == 'sent')
-    failed_cnt = sum(1 for n in all_notifs if n.get('status') == 'failed')
-    skipped_cnt = sum(1 for n in all_notifs if n.get('status') == 'skipped')
+    all_notifs = get_sms_notifications_for_teacher(teacher_id)
+    sent_cnt = sum(1 for n in all_notifs if n.get('message_status') == 'sent')
+    failed_cnt = sum(1 for n in all_notifs if n.get('message_status') == 'failed')
+    skipped_cnt = sum(1 for n in all_notifs if n.get('message_status') == 'skipped')
     attempted = sent_cnt + failed_cnt
     rate_pct = round((sent_cnt / attempted) * 100, 1) if attempted else 0.0
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.html(stat_card("✅", "મોકલાયેલ (Sent)", sent_cnt, "વાલીઓને પહોંચ્યા", "green"))
+        st.html(stat_card("✅", "મોકલાયેલ (Sent)", sent_cnt, "વાલીઓને SMS પહોંચ્યા", "green"))
     with k2:
         st.html(stat_card("❌", "નિષ્ફળ (Failed)", failed_cnt, "ફરી પ્રયાસ કરી શકાય", "red"))
     with k3:
@@ -1368,9 +1387,9 @@ def view_notifications():
 
     if not all_notifs:
         empty_state(
-            "📱",
-            "હજુ સુધી કોઈ WhatsApp સૂચના નથી",
-            "જ્યારે તમે હાજરી સેવ કરશો ત્યારે ગેરહાજર વિદ્યાર્થીઓના વાલીઓને મોકલેલી સૂચનાઓ અહીં દેખાશે.",
+            "📩",
+            "હજુ સુધી કોઈ SMS સૂચના નથી",
+            "જ્યારે તમે હાજરી સેવ કરશો ત્યારે ગેરહાજર વિદ્યાર્થીઓના વાલીઓને મોકલેલા SMS અહીં દેખાશે.",
         )
         return
 
@@ -1391,21 +1410,21 @@ def view_notifications():
     sel_status = status_options[sel_status_label]
     filtered = all_notifs
     if sel_status != "all":
-        filtered = [n for n in filtered if n.get('status') == sel_status]
+        filtered = [n for n in filtered if n.get('message_status') == sel_status]
     if sel_class_name != "બધા વર્ગો":
         filtered = [n for n in filtered if (n.get('class_name') or 'વર્ગ') == sel_class_name]
 
     if not filtered:
-        empty_state("🔍", "પસંદ કરેલ ફિલ્ટર મુજબ કોઈ સૂચના નથી", "ફિલ્ટર બદલીને ફરી પ્રયાસ કરો.")
+        empty_state("🔍", "પસંદ કરેલ ફિલ્ટર મુજબ કોઈ SMS નથી", "ફિલ્ટર બદલીને ફરી પ્રયાસ કરો.")
         return
 
     table_header(
-        ["વિદ્યાર્થી અને વર્ગ", "વાલી WhatsApp", "તારીખ અને વિગત", "સ્થિતિ", "ક્રિયા"],
+        ["વિદ્યાર્થી અને વર્ગ", "વાલી મોબાઇલ", "તારીખ અને SMS વિગત", "સ્થિતિ", "ક્રિયા"],
         [1.8, 1.2, 2.3, 1.1, 0.9],
     )
 
     for n in filtered:
-        st_val = n.get('status', 'pending')
+        st_val = n.get('message_status', 'pending')
         if st_val == 'sent':
             st_pill = pill("✅ મોકલાયો", "green")
         elif st_val == 'failed':
@@ -1415,29 +1434,30 @@ def view_notifications():
         else:
             st_pill = pill("⏳ બાકી", "slate")
 
-        masked_phone = mask_phone_number(n.get('recipient_phone'))
-        detail_note = n.get('error_message') or (f"ID: {str(n['wa_message_id'])[:18]}…" if n.get('wa_message_id') else "")
+        masked_phone = mask_mobile_number(n.get('recipient_mobile'))
+        req_id = n.get('provider_request_id')
+        detail_note = n.get('error_message') or (f"Fast2SMS Request ID: {req_id}" if req_id else "")
 
         with st.container():
             c_stu, c_ph, c_msg, c_st, c_act = st.columns([1.8, 1.2, 2.3, 1.1, 0.9], vertical_alignment="center")
             with c_stu:
                 st.html(
                     f"<div style='font-weight:700;color:{TEXT};font-size:.92rem;'>{n.get('student_name', 'વિદ્યાર્થી')}</div>"
-                    f"<div style='font-size:.76rem;color:{TEXT_MUTED};'>{n.get('class_name', 'વર્ગ')}</div>"
+                    f"<div style='font-size:.76rem;color:{TEXT_MUTED};'>{n.get('class_name', 'વર્ગ')} · {n.get('attendance_date', '')}</div>"
                 )
             with c_ph:
                 st.html(f"<span style='font-weight:600;color:{TEXT_BODY};font-size:.86rem;'>{masked_phone}</span>")
             with c_msg:
                 st.html(
-                    f"<div style='font-size:.82rem;color:{TEXT_BODY};'>{n.get('message_preview') or n.get('attendance_date')}</div>"
+                    f"<div style='font-size:.82rem;color:{TEXT_BODY};'>{n.get('message_text') or n.get('attendance_date')}</div>"
                     + (f"<div style='font-size:.74rem;color:{TEXT_MUTED};margin-top:2px;'>{detail_note}</div>" if detail_note else "")
                 )
             with c_st:
                 st.html(st_pill)
             with c_act:
                 if st_val in ('failed', 'skipped'):
-                    if st.button("🔄 ફરી પ્રયાસ", key=f"retry_notif_{n['id']}", help="વાલીને WhatsApp સૂચના ફરી મોકલો"):
-                        ok, rmsg = retry_notification_entry(n['id'], teacher_id)
+                    if st.button("🔄 ફરી પ્રયાસ", key=f"retry_notif_{n['id']}", help="વાલીને SMS ફરી મોકલો"):
+                        ok, rmsg = retry_sms_notification_entry(n['id'], teacher_id)
                         if ok:
                             st.toast(rmsg, icon="✅")
                         else:
@@ -1474,21 +1494,21 @@ def school_settings_dialog():
             st.error("વર્ગ બનાવવામાં નિષ્ફળ.")
 
     st.divider()
-    st.markdown("##### 📱 Meta WhatsApp Business Cloud API")
-    wa_cfg = get_whatsapp_config()
-    wa_ready, wa_missing = is_whatsapp_configured(wa_cfg)
-    if wa_ready:
+    st.markdown("##### 📩 Fast2SMS & Indian DLT SMS API")
+    sms_cfg = get_sms_config()
+    sms_ready, sms_missing = is_sms_configured(sms_cfg)
+    if sms_ready:
         st.success(
-            f"WhatsApp API સક્રિય છે · ટેમ્પલેટ: **{wa_cfg['template_name']}** ({wa_cfg['template_language']}) · API: {wa_cfg['api_version']}",
+            f"Fast2SMS API સક્રિય છે · Route: **{sms_cfg['route']}** · Sender ID: **{sms_cfg['sender_id'] or 'Quick'}**",
             icon="✅",
         )
     else:
         st.warning(
-            f"WhatsApp API ગોઠવેલ નથી — ખૂટતા Env Vars: `{', '.join(wa_missing)}`",
+            f"Fast2SMS API ગોઠવેલ નથી — ખૂટતા Env Vars: `{', '.join(sms_missing)}`",
             icon="⚠️",
         )
     st.caption(
-        "સુરક્ષા માટે API ટોકન માત્ર એન્વાયર્નમેન્ટ વેરિએબલ્સ (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) માં જ રાખો."
+        "સુરક્ષા માટે API Key અને DLT IDs માત્ર એન્વાયર્નમેન્ટ વેરિએબલ્સ (`FAST2SMS_API_KEY`, `FAST2SMS_SENDER_ID`, `FAST2SMS_DLT_MESSAGE_ID`) માં જ રાખો."
     )
 
     st.divider()
